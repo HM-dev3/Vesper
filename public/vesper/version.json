@@ -1,0 +1,11 @@
+{
+  "app": "vesper",
+  "latest_version": "1.0.0",
+  "latest_build": 1,
+  "deadline_utc": "2026-12-10T00:00:00Z",
+  "release_page_url": "https://github.com/HM-dev3/Vesper/releases/latest",
+  "android_download_url": "https://github.com/HM-dev3/Vesper/releases/latest",
+  "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/latest",
+  "notes_en": "Performance, speed, and stability improvements.",
+  "notes_fa_af": "بهبود سرعت، پایداری و کیفیت اتصال."
+}
