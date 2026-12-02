@@ -1,9 +1,10 @@
 {
-  "latest_version": "0.1.0",
+  "latest_version": "1.0.0",
   "latest_build": 1,
   "deadline_utc": "2027-06-30T00:00:00Z",
   "release_page_url": "https://github.com/HM-dev3/Vesper/releases/latest",
-  "android_download_url": "https://github.com/HM-dev3/Vesper/releases/latest",
-  "notes_en": "Vesper update checks are active.",
-  "notes_fa_af": "بررسی به‌روزرسانی Vesper فعال است."
+  "android_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.0.0/Vesper-1.0.0-android-arm64.apk",
+  "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.0.0/Vesper-Setup-1.0.0-x64.exe",
+  "notes_en": "Vesper 1.0.0 is the first public release: full Windows support, zero-server update gate, DNS Shield and Gaming Mode.",
+  "notes_fa_af": "وسپر ۱.۰.۰ نخستین نسخه عمومی است: پشتیبانی کامل ویندوز، دروازه به‌روزرسانی بدون سرور، سپر DNS و حالت بازی."
 }
