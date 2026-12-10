@@ -10,6 +10,16 @@
 
 ---
 
+<p align="center">
+  <a href="https://buymeacoffee.com/Lite.Wallpaper">
+    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20this%20project-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black&labelColor=0b0b0b" alt="Buy Me a Coffee" height="48" />
+  </a>
+  <br />
+  <sub>Free and open source. If this project helps you, a coffee keeps it growing. Thank you!</sub>
+</p>
+
+---
+
 ## What is Vesper?
 
 **Vesper** eliminates paid server infrastructure and opaque proxy lists. It pairs an automated, Ed25519-signed node verification pipeline with **Cloudflare WARP**, **Double-Hop** routing, **Bring-Your-Own-Server (BYOS)** support, and a standalone pure-Rust **DNS Shield**—all wrapped in a monochrome Obsidian & Studio White Liquid-Glass interface.
@@ -38,3 +48,17 @@
 - **UI:** Flutter (Monochrome Liquid-Glass, English & Afghan Dari RTL)
 - **Core & DNS Engine:** Rust (`vpn_core`, `dns_core`, `flutter_rust_bridge`, `quinn`, `rustls`, `ed25519-dalek`, `rusqlite`)
 - **Tunnel Runtime:** `sing-box` / `libbox`
+
+---
+
+## Support the Project
+
+This project is free and open source, built and maintained independently. If it saves you time or you simply enjoy it, you can support its development with a coffee. Every contribution, big or small, directly funds new features, testing and maintenance.
+
+<p align="center">
+  <a href="https://buymeacoffee.com/Lite.Wallpaper">
+    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20this%20project-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black&labelColor=0b0b0b" alt="Buy Me a Coffee" height="52" />
+  </a>
+</p>
+
+**Thank you very much to everyone who supports this work, shares it, reports issues or leaves a star. You make it possible.**
