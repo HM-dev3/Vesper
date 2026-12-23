@@ -788,9 +788,14 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_is_terminal_and_aborts_the_race() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
         let mut target = bucket("Nowhere", LocationTier::Tier4, 50);
-        target.nodes[0].host = "127.0.0.1".into();
-        target.nodes[0].port = 9;
+        let mut stall = node("stall", ProtocolKind::Trojan, "127.0.0.1");
+        stall.host = "127.0.0.1".into();
+        stall.port = port;
+        stall.ci_latency_ms = 50;
+        target.nodes = vec![stall];
         let started = start_race(FastestRaceOptions {
             locations: vec![target],
             network_fingerprint: String::new(),
@@ -806,5 +811,6 @@ mod tests {
         let status = race_status();
         assert!(!status.running);
         assert!(status.cancelled || status.phase == "cancelled");
+        drop(listener);
     }
 }

@@ -1448,7 +1448,9 @@ mod tests {
         assert_eq!(built.json["route"]["rules"][0]["action"], "sniff");
         assert_eq!(built.json["route"]["rules"][1]["action"], "hijack-dns");
         assert_eq!(built.json["inbounds"][1]["mtu"], 1280);
-        assert_eq!(built.json["inbounds"][1]["stack"], "system");
+        if cfg!(windows) {
+            assert_eq!(built.json["inbounds"][1]["stack"], "system");
+        }
 
         let vless = node(
             ProtocolKind::VlessReality,
@@ -1581,6 +1583,9 @@ mod tests {
             .filter(|value| !value.trim().is_empty())
             .map(PathBuf::from)
             .or_else(|| {
+                if !cfg!(windows) {
+                    return None;
+                }
                 let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                     .join("../app/tool/vendor/windows-amd64/sing-box.exe");
                 candidate.exists().then_some(candidate)

@@ -955,7 +955,10 @@ mod tcp_flow_tests {
         let payload = &response[40..];
         let dns_len = u16::from_be_bytes([payload[0], payload[1]]) as usize;
         assert!(dns_len > 12);
-        assert_eq!(payload[2] & 0x80, 0x80);
+        assert_eq!(payload.len(), 2 + dns_len);
+        let message = &payload[2..];
+        assert_eq!(&message[0..2], &query[0..2]);
+        assert_eq!(message[2] & 0x80, 0x80);
         let ack = u32::from_be_bytes([response[28], response[29], response[30], response[31]]);
         assert_eq!(ack, 8 + 2 + query.len() as u32);
         assert_eq!(checksum(&response[..20]), 0xFFFF);

@@ -18,8 +18,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "."
+      - name: Install pinned sing-box for config checks
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/sing-box.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz"
+          echo "735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef  ${archive}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/sing-box"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/sing-box" --strip-components=1
+          sudo install -m 0755 "$RUNNER_TEMP/sing-box/sing-box" /usr/local/bin/sing-box
+          sing-box version
       - run: cargo fmt --all --check
       - run: cargo test --workspace
+        env:
+          VESPER_SING_BOX_BIN: /usr/local/bin/sing-box
 
   flutter:
     name: Flutter analyze + tests
