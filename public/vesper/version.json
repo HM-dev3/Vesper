@@ -1,11 +1,11 @@
 {
-  "app": "vesper",
-  "latest_version": "1.0.0",
-  "latest_build": 1,
-  "deadline_utc": "2026-12-10T00:00:00Z",
-  "release_page_url": "https://github.com/HM-dev3/Vesper/releases/latest",
-  "android_download_url": "https://github.com/HM-dev3/Vesper/releases/latest",
-  "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/latest",
-  "notes_en": "Performance, speed, and stability improvements.",
-  "notes_fa_af": "بهبود سرعت، پایداری و کیفیت اتصال."
+    "latest_version":  "1.1.0",
+    "release_utc":  "2026-12-23T10:48:45Z",
+    "deadline_utc":  "2026-12-30T10:48:45Z",
+    "release_page_url":  "https://github.com/HM-dev3/Vesper/releases/latest",
+    "latest_build":  2,
+    "android_download_url":  "https://github.com/HM-dev3/Vesper/releases/latest",
+    "windows_download_url":  "https://github.com/HM-dev3/Vesper/releases/download/v1.1.0/Vesper-Setup-1.1.0-x64.exe",
+    "notes_en":  "Vesper 1.1.0 adds Stealth Bypass for Russia \u0026 Iran, a zero-MITM strong server pool, 3-second Auto-Heal, Regional Direct Bypass, a 2-toggle per-app Wi-Fi / Mobile Data firewall, and the one-time Support prompt on Android and Windows.",
+    "notes_fa_af":  "وسپر ۱.۱.۰ عبور مخفیانه برای روسیه و ایران، فهرست سرورهای قوی بدون MITM، ترمیم خودکار ۳ ثانیه‌ای، عبور مستقیم منطقه‌ای و فایروال برنامه‌ها با دو کلید وای‌فای و داده موبایل را در اندروید و ویندوز اضافه می‌کند."
 }

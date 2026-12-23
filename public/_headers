@@ -1,0 +1,6 @@
+/vesper/version.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Access-Control-Allow-Origin: *
+/vesper/version.sig
+  Cache-Control: no-store, no-cache, must-revalidate
+  Access-Control-Allow-Origin: *

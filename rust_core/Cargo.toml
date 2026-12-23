@@ -1,0 +1,97 @@
+[package]
+name = "vpn_core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Vesper VPN control/probing/crypto core, exposed to Flutter via flutter_rust_bridge"
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = ["ffi"]
+ffi = [
+    "dep:dns_core",
+    "dep:flutter_rust_bridge",
+    "dep:tokio",
+    "dep:reqwest",
+    "dep:rusqlite",
+    "dep:rustls",
+    "dep:tokio-rustls",
+    "dep:quinn",
+    "dep:flate2",
+    "dep:anyhow",
+    "dep:dirs",
+    "dep:aes-gcm",
+    "dep:chrono",
+    "dep:p256",
+    "dep:rand",
+    "dep:x25519-dalek",
+    "dep:windows-sys",
+    "dep:winreg",
+    "dep:security-framework",
+]
+
+[dependencies]
+dns_core = { path = "../dns_core", optional = true }
+base64 = "0.22"
+dirs = { version = "6", optional = true }
+ed25519-dalek = "2.1"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+url = "2"
+percent-encoding = "2"
+thiserror = "2"
+
+aes-gcm = { version = "0.10", optional = true }
+anyhow = { version = "1", optional = true }
+chrono = { version = "0.4", features = ["serde"], optional = true }
+flate2 = { version = "1", optional = true }
+flutter_rust_bridge = { version = "=2.13.0", optional = true }
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"], optional = true }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"], optional = true }
+rand = { version = "0.8", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "socks", "json"], optional = true }
+rusqlite = { version = "0.32", features = ["bundled"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "process", "fs", "signal"], optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+x25519-dalek = { version = "2", features = ["static_secrets"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+winreg = { version = "0.52", optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+rqrr = "0.8"
+windows-sys = { version = "0.59", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinInet",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_JobObjects",
+    "Win32_System_Registry",
+    "Win32_System_Rpc",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }

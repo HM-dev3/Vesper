@@ -1,0 +1,74 @@
+name: vesper
+description: "Vesper — privacy-first, multi-hop VPN client for Android, Windows and macOS."
+publish_to: 'none'
+version: 1.1.0+2
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  flutter_rust_bridge: 2.13.0
+  provider: ^6.1.2
+  flutter_localizations:
+    sdk: flutter
+  cupertino_ui: ^1.1.7
+  intl: any
+  flutter_secure_storage: ^11.2.0
+  ffi: ^2.1.0
+  package_info_plus: ^10.2.2
+  url_launcher: ^6.3.3
+  flutter_local_notifications: ^23.0.4
+  flutter_local_notifications_windows: ^4.0.1
+  workmanager: ^0.10.10
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+dependency_overrides:
+  flutter_secure_storage_windows:
+    path: packages/flutter_secure_storage_windows
+  flutter_local_notifications_windows:
+    path: packages/flutter_local_notifications_windows
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+  generate: true
+  assets:
+    - assets/fonts/OFL-SpaceGrotesk.txt
+    - assets/fonts/OFL-JetBrainsMono.txt
+    - assets/fonts/OFL-Vazirmatn.txt
+    - assets/directory/manifest.json
+    - assets/directory/manifest.sig
+    - assets/shield/adblock.srs
+    - assets/shield/HAGEZI-LICENSE.txt
+    - assets/rulesets/direct-ru.srs
+    - assets/rulesets/direct-ir.srs
+    - assets/branding/vesper_shield.png
+  fonts:
+    - family: SpaceGrotesk
+      fonts:
+        - asset: assets/fonts/SpaceGrotesk.ttf
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono.ttf
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn.ttf
+
+flutter_launcher_icons:
+  image_path: assets/icon/app_icon.png
+  android: true
+  ios: false
+  windows:
+    generate: true
+    image_path: assets/icon/app_icon.png
+    icon_size: 256
+  macos:
+    generate: true
+    image_path: assets/icon/app_icon.png

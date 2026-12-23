@@ -1,0 +1,876 @@
+# Demand-ranked target buckets for the Vesper directory.
+# Tier 1-3 hubs are admitted up to 450 ms median tunnel latency; Tier 4
+# long-tail buckets may qualify up to 750 ms. Verified cities not listed here
+# are classified as Tier 4 at ranking time.
+#
+# 198 target country/city buckets across four tiers.
+
+# ---- Tier 1 (15 buckets) ----
+
+[[tier1]]
+country = "US"
+city = "New York"
+aliases = ["New York City", "Manhattan", "Brooklyn", "Queens"]
+
+[[tier1]]
+country = "US"
+city = "Los Angeles"
+aliases = ["LA"]
+
+[[tier1]]
+country = "US"
+city = "Ashburn"
+aliases = ["Sterling"]
+
+[[tier1]]
+country = "DE"
+city = "Frankfurt am Main"
+aliases = ["Frankfurt"]
+
+[[tier1]]
+country = "SG"
+city = "Singapore"
+
+[[tier1]]
+country = "JP"
+city = "Tokyo"
+
+[[tier1]]
+country = "GB"
+city = "London"
+aliases = ["City of London"]
+
+[[tier1]]
+country = "NL"
+city = "Amsterdam"
+
+[[tier1]]
+country = "FR"
+city = "Paris"
+
+[[tier1]]
+country = "HK"
+city = "Hong Kong"
+aliases = ["Hong Kong Island", "Kowloon"]
+
+[[tier1]]
+country = "KR"
+city = "Seoul"
+
+[[tier1]]
+country = "CA"
+city = "Toronto"
+
+[[tier1]]
+country = "AU"
+city = "Sydney"
+
+[[tier1]]
+country = "CH"
+city = "Zurich"
+aliases = ["Zürich"]
+
+[[tier1]]
+country = "SE"
+city = "Stockholm"
+
+# ---- Tier 2 (70 buckets) ----
+
+[[tier2]]
+country = "US"
+city = "San Francisco"
+aliases = ["SF"]
+
+[[tier2]]
+country = "US"
+city = "San Jose"
+
+[[tier2]]
+country = "US"
+city = "Seattle"
+
+[[tier2]]
+country = "US"
+city = "Dallas"
+
+[[tier2]]
+country = "US"
+city = "Miami"
+
+[[tier2]]
+country = "US"
+city = "Atlanta"
+
+[[tier2]]
+country = "US"
+city = "Denver"
+
+[[tier2]]
+country = "US"
+city = "Phoenix"
+
+[[tier2]]
+country = "US"
+city = "Boston"
+
+[[tier2]]
+country = "US"
+city = "Washington"
+aliases = ["Washington, D.C.", "Washington DC"]
+
+[[tier2]]
+country = "US"
+city = "Las Vegas"
+aliases = ["Las Vegas Strip"]
+
+[[tier2]]
+country = "CA"
+city = "Montreal"
+aliases = ["Montréal"]
+
+[[tier2]]
+country = "CA"
+city = "Vancouver"
+
+[[tier2]]
+country = "BR"
+city = "Sao Paulo"
+aliases = ["São Paulo"]
+
+[[tier2]]
+country = "BR"
+city = "Rio de Janeiro"
+aliases = ["Rio"]
+
+[[tier2]]
+country = "MX"
+city = "Mexico City"
+aliases = ["Ciudad de Mexico", "Ciudad de México"]
+
+[[tier2]]
+country = "AR"
+city = "Buenos Aires"
+
+[[tier2]]
+country = "CL"
+city = "Santiago"
+
+[[tier2]]
+country = "CO"
+city = "Bogota"
+aliases = ["Bogotá"]
+
+[[tier2]]
+country = "PE"
+city = "Lima"
+
+[[tier2]]
+country = "GB"
+city = "Manchester"
+
+[[tier2]]
+country = "IE"
+city = "Dublin"
+
+[[tier2]]
+country = "DE"
+city = "Berlin"
+
+[[tier2]]
+country = "DE"
+city = "Munich"
+aliases = ["München"]
+
+[[tier2]]
+country = "DE"
+city = "Dusseldorf"
+aliases = ["Düsseldorf"]
+
+[[tier2]]
+country = "FR"
+city = "Marseille"
+
+[[tier2]]
+country = "NL"
+city = "Rotterdam"
+
+[[tier2]]
+country = "BE"
+city = "Brussels"
+aliases = ["Bruxelles"]
+
+[[tier2]]
+country = "ES"
+city = "Madrid"
+
+[[tier2]]
+country = "ES"
+city = "Barcelona"
+
+[[tier2]]
+country = "IT"
+city = "Milan"
+aliases = ["Milano"]
+
+[[tier2]]
+country = "IT"
+city = "Rome"
+aliases = ["Roma"]
+
+[[tier2]]
+country = "PT"
+city = "Lisbon"
+aliases = ["Lisboa"]
+
+[[tier2]]
+country = "PL"
+city = "Warsaw"
+aliases = ["Warszawa"]
+
+[[tier2]]
+country = "CZ"
+city = "Prague"
+aliases = ["Praha"]
+
+[[tier2]]
+country = "AT"
+city = "Vienna"
+aliases = ["Wien"]
+
+[[tier2]]
+country = "DK"
+city = "Copenhagen"
+aliases = ["København"]
+
+[[tier2]]
+country = "NO"
+city = "Oslo"
+
+[[tier2]]
+country = "FI"
+city = "Helsinki"
+
+[[tier2]]
+country = "RO"
+city = "Bucharest"
+aliases = ["București"]
+
+[[tier2]]
+country = "HU"
+city = "Budapest"
+
+[[tier2]]
+country = "GR"
+city = "Athens"
+aliases = ["Athina"]
+
+[[tier2]]
+country = "UA"
+city = "Kyiv"
+aliases = ["Kiev"]
+
+[[tier2]]
+country = "TR"
+city = "Istanbul"
+aliases = ["İstanbul"]
+
+[[tier2]]
+country = "RU"
+city = "Moscow"
+aliases = ["Moskva"]
+
+[[tier2]]
+country = "RU"
+city = "Saint Petersburg"
+aliases = ["St. Petersburg", "St Petersburg"]
+
+[[tier2]]
+country = "AE"
+city = "Dubai"
+
+[[tier2]]
+country = "IL"
+city = "Tel Aviv"
+aliases = ["Tel Aviv-Yafo"]
+
+[[tier2]]
+country = "IN"
+city = "Mumbai"
+aliases = ["Bombay"]
+
+[[tier2]]
+country = "IN"
+city = "New Delhi"
+aliases = ["Delhi"]
+
+[[tier2]]
+country = "JP"
+city = "Osaka"
+
+[[tier2]]
+country = "KR"
+city = "Busan"
+aliases = ["Pusan"]
+
+[[tier2]]
+country = "CN"
+city = "Shanghai"
+
+[[tier2]]
+country = "TW"
+city = "Taipei"
+
+[[tier2]]
+country = "TH"
+city = "Bangkok"
+
+[[tier2]]
+country = "MY"
+city = "Kuala Lumpur"
+aliases = ["KL"]
+
+[[tier2]]
+country = "VN"
+city = "Ho Chi Minh City"
+aliases = ["Ho Chi Minh", "Saigon"]
+
+[[tier2]]
+country = "ID"
+city = "Jakarta"
+
+[[tier2]]
+country = "PH"
+city = "Manila"
+
+[[tier2]]
+country = "AU"
+city = "Melbourne"
+
+[[tier2]]
+country = "AU"
+city = "Perth"
+
+[[tier2]]
+country = "NZ"
+city = "Auckland"
+
+[[tier2]]
+country = "ZA"
+city = "Johannesburg"
+aliases = ["Joburg"]
+
+[[tier2]]
+country = "EG"
+city = "Cairo"
+
+[[tier2]]
+country = "NG"
+city = "Lagos"
+
+[[tier2]]
+country = "KE"
+city = "Nairobi"
+
+[[tier2]]
+country = "SA"
+city = "Riyadh"
+
+[[tier2]]
+country = "PK"
+city = "Karachi"
+
+[[tier2]]
+country = "BD"
+city = "Dhaka"
+
+[[tier2]]
+country = "KZ"
+city = "Almaty"
+aliases = ["Alma-Ata"]
+
+# ---- Tier 3 (66 buckets) ----
+
+[[tier3]]
+country = "US"
+city = "Minneapolis"
+
+[[tier3]]
+country = "US"
+city = "Charlotte"
+
+[[tier3]]
+country = "US"
+city = "Austin"
+
+[[tier3]]
+country = "US"
+city = "Houston"
+
+[[tier3]]
+country = "US"
+city = "Portland"
+
+[[tier3]]
+country = "US"
+city = "Salt Lake City"
+
+[[tier3]]
+country = "US"
+city = "Tampa"
+
+[[tier3]]
+country = "US"
+city = "San Diego"
+
+[[tier3]]
+country = "CA"
+city = "Calgary"
+
+[[tier3]]
+country = "CA"
+city = "Ottawa"
+
+[[tier3]]
+country = "BR"
+city = "Brasilia"
+aliases = ["Brasília"]
+
+[[tier3]]
+country = "BR"
+city = "Fortaleza"
+
+[[tier3]]
+country = "MX"
+city = "Guadalajara"
+
+[[tier3]]
+country = "AR"
+city = "Cordoba"
+aliases = ["Córdoba"]
+
+[[tier3]]
+country = "UY"
+city = "Montevideo"
+
+[[tier3]]
+country = "CR"
+city = "San Jose"
+aliases = ["San José"]
+
+[[tier3]]
+country = "PA"
+city = "Panama City"
+aliases = ["Panamá"]
+
+[[tier3]]
+country = "GB"
+city = "Birmingham"
+
+[[tier3]]
+country = "GB"
+city = "Glasgow"
+
+[[tier3]]
+country = "FR"
+city = "Lyon"
+
+[[tier3]]
+country = "FR"
+city = "Toulouse"
+
+[[tier3]]
+country = "DE"
+city = "Hamburg"
+
+[[tier3]]
+country = "DE"
+city = "Stuttgart"
+
+[[tier3]]
+country = "ES"
+city = "Valencia"
+
+[[tier3]]
+country = "ES"
+city = "Seville"
+aliases = ["Sevilla"]
+
+[[tier3]]
+country = "IT"
+city = "Turin"
+aliases = ["Torino"]
+
+[[tier3]]
+country = "IT"
+city = "Naples"
+aliases = ["Napoli"]
+
+[[tier3]]
+country = "PL"
+city = "Krakow"
+aliases = ["Kraków"]
+
+[[tier3]]
+country = "CZ"
+city = "Brno"
+
+[[tier3]]
+country = "SK"
+city = "Bratislava"
+
+[[tier3]]
+country = "SI"
+city = "Ljubljana"
+
+[[tier3]]
+country = "HR"
+city = "Zagreb"
+
+[[tier3]]
+country = "RS"
+city = "Belgrade"
+aliases = ["Beograd"]
+
+[[tier3]]
+country = "BG"
+city = "Sofia"
+
+[[tier3]]
+country = "LT"
+city = "Vilnius"
+
+[[tier3]]
+country = "LV"
+city = "Riga"
+
+[[tier3]]
+country = "EE"
+city = "Tallinn"
+
+[[tier3]]
+country = "IS"
+city = "Reykjavik"
+aliases = ["Reykjavík"]
+
+[[tier3]]
+country = "TR"
+city = "Ankara"
+
+[[tier3]]
+country = "GE"
+city = "Tbilisi"
+
+[[tier3]]
+country = "IN"
+city = "Bangalore"
+aliases = ["Bengaluru"]
+
+[[tier3]]
+country = "IN"
+city = "Chennai"
+aliases = ["Madras"]
+
+[[tier3]]
+country = "IN"
+city = "Hyderabad"
+
+[[tier3]]
+country = "IN"
+city = "Kolkata"
+aliases = ["Calcutta"]
+
+[[tier3]]
+country = "PK"
+city = "Lahore"
+
+[[tier3]]
+country = "LK"
+city = "Colombo"
+
+[[tier3]]
+country = "NP"
+city = "Kathmandu"
+
+[[tier3]]
+country = "VN"
+city = "Hanoi"
+
+[[tier3]]
+country = "ID"
+city = "Surabaya"
+
+[[tier3]]
+country = "PH"
+city = "Cebu City"
+aliases = ["Cebu"]
+
+[[tier3]]
+country = "JP"
+city = "Nagoya"
+
+[[tier3]]
+country = "JP"
+city = "Fukuoka"
+
+[[tier3]]
+country = "JP"
+city = "Sapporo"
+
+[[tier3]]
+country = "KR"
+city = "Incheon"
+
+[[tier3]]
+country = "TW"
+city = "Kaohsiung"
+
+[[tier3]]
+country = "AU"
+city = "Brisbane"
+
+[[tier3]]
+country = "AU"
+city = "Adelaide"
+
+[[tier3]]
+country = "NZ"
+city = "Wellington"
+
+[[tier3]]
+country = "ZA"
+city = "Cape Town"
+
+[[tier3]]
+country = "ZA"
+city = "Durban"
+
+[[tier3]]
+country = "NG"
+city = "Abuja"
+
+[[tier3]]
+country = "GH"
+city = "Accra"
+
+[[tier3]]
+country = "MA"
+city = "Casablanca"
+
+[[tier3]]
+country = "JO"
+city = "Amman"
+
+[[tier3]]
+country = "QA"
+city = "Doha"
+
+[[tier3]]
+country = "UZ"
+city = "Tashkent"
+
+# ---- Tier 4 (47 buckets) ----
+
+[[tier4]]
+country = "US"
+city = "Honolulu"
+
+[[tier4]]
+country = "US"
+city = "Anchorage"
+
+[[tier4]]
+country = "US"
+city = "New Orleans"
+aliases = ["NOLA"]
+
+[[tier4]]
+country = "US"
+city = "Nashville"
+
+[[tier4]]
+country = "US"
+city = "Kansas City"
+
+[[tier4]]
+country = "US"
+city = "Cleveland"
+
+[[tier4]]
+country = "US"
+city = "Buffalo"
+
+[[tier4]]
+country = "CA"
+city = "Edmonton"
+
+[[tier4]]
+country = "CA"
+city = "Quebec City"
+aliases = ["Québec"]
+
+[[tier4]]
+country = "CA"
+city = "Halifax"
+
+[[tier4]]
+country = "BR"
+city = "Manaus"
+
+[[tier4]]
+country = "BR"
+city = "Recife"
+
+[[tier4]]
+country = "BR"
+city = "Salvador"
+
+[[tier4]]
+country = "MX"
+city = "Cancun"
+aliases = ["Cancún"]
+
+[[tier4]]
+country = "MX"
+city = "Tijuana"
+
+[[tier4]]
+country = "AR"
+city = "Rosario"
+
+[[tier4]]
+country = "CO"
+city = "Medellin"
+aliases = ["Medellín"]
+
+[[tier4]]
+country = "PE"
+city = "Cusco"
+aliases = ["Cuzco"]
+
+[[tier4]]
+country = "GB"
+city = "Edinburgh"
+
+[[tier4]]
+country = "GB"
+city = "Cardiff"
+
+[[tier4]]
+country = "FR"
+city = "Nice"
+
+[[tier4]]
+country = "FR"
+city = "Bordeaux"
+
+[[tier4]]
+country = "DE"
+city = "Leipzig"
+
+[[tier4]]
+country = "DE"
+city = "Dresden"
+
+[[tier4]]
+country = "DE"
+city = "Nuremberg"
+aliases = ["Nürnberg"]
+
+[[tier4]]
+country = "ES"
+city = "Bilbao"
+
+[[tier4]]
+country = "ES"
+city = "Malaga"
+aliases = ["Málaga"]
+
+[[tier4]]
+country = "IT"
+city = "Bologna"
+
+[[tier4]]
+country = "IT"
+city = "Palermo"
+
+[[tier4]]
+country = "GR"
+city = "Thessaloniki"
+
+[[tier4]]
+country = "RO"
+city = "Cluj-Napoca"
+aliases = ["Cluj"]
+
+[[tier4]]
+country = "RO"
+city = "Timisoara"
+aliases = ["Timișoara"]
+
+[[tier4]]
+country = "PL"
+city = "Wroclaw"
+aliases = ["Wrocław"]
+
+[[tier4]]
+country = "PL"
+city = "Gdansk"
+aliases = ["Gdańsk"]
+
+[[tier4]]
+country = "UA"
+city = "Lviv"
+aliases = ["Lvov"]
+
+[[tier4]]
+country = "UA"
+city = "Odesa"
+aliases = ["Odessa"]
+
+[[tier4]]
+country = "TR"
+city = "Izmir"
+aliases = ["İzmir"]
+
+[[tier4]]
+country = "AE"
+city = "Abu Dhabi"
+
+[[tier4]]
+country = "ZA"
+city = "Pretoria"
+
+[[tier4]]
+country = "KE"
+city = "Mombasa"
+
+[[tier4]]
+country = "IN"
+city = "Kochi"
+aliases = ["Cochin"]
+
+[[tier4]]
+country = "IN"
+city = "Jaipur"
+
+[[tier4]]
+country = "ID"
+city = "Denpasar"
+aliases = ["Bali"]
+
+[[tier4]]
+country = "VN"
+city = "Da Nang"
+
+[[tier4]]
+country = "AU"
+city = "Hobart"
+
+[[tier4]]
+country = "NZ"
+city = "Christchurch"
+
+[[tier4]]
+country = "FJ"
+city = "Suva"
+

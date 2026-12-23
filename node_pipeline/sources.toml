@@ -1,0 +1,230 @@
+# Public, zero-cost subscription sources. URLs are fetched directly by the
+# aggregator and every node is independently tunnel-verified; raw feed data is
+# never trusted or republished verbatim.
+#
+# `kind` is one of: auto | base64 | uri_list | clash_yaml | vpngate_csv.
+# `allow_http` is only used for the official VPN Gate feed (it has no TLS API).
+# `max_bytes` bounds download size to keep the CI job cheap and hardened.
+
+# --- Priority Tier A: censorship-resistant protocols (Reality / Hysteria2 / TUIC / SS-2022) ---
+
+[[source]]
+id = "radikal-verified"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "radikal-hysteria2"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/protocols/hysteria2.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "radikal-tuic"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/protocols/tuic.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "radikal-reality"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/protocols/vless.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+include_protocols = ["vless_reality"]
+
+[[source]]
+id = "sansorchi"
+kind = "base64"
+url = "https://raw.githubusercontent.com/MrPooyaX/SansorchiFucker/main/data.txt"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "patterniha"
+kind = "base64"
+url = "https://raw.githubusercontent.com/patterniha/Free-Configs/main/configs_base64.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "mhdi-taheri-mix"
+kind = "base64"
+url = "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/mix_base64.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "yebekhe-mix"
+kind = "base64"
+url = "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/mix"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "yebekhe-mix-stealth"
+kind = "base64"
+url = "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/mix"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+include_protocols = ["vless_reality", "hysteria2", "tuic"]
+
+# --- Priority Tier B and mixed aggregators (valid TLS + verified backups) ---
+
+[[source]]
+id = "ermaozi-v2ray"
+kind = "auto"
+url = "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "openproxylist-v2ray"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/roosterkid/openproxylist/main/V2RAY_RAW.txt"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "ss-aggregator"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/mahdibland/ShadowsocksAggregator/master/Eternity.txt"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "v2ray-aggregator-merge"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "clash-eternity"
+kind = "clash_yaml"
+url = "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/Eternity.yml"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "aliilapro"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/ALIILAPRO/v2rayNG-Config/main/server.txt"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "pawdroid"
+kind = "base64"
+url = "https://raw.githubusercontent.com/Pawdroid/Free-servers/main/sub"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "ripaojiedian"
+kind = "base64"
+url = "https://raw.githubusercontent.com/ripaojiedian/freenode/main/sub"
+enabled = true
+max_bytes = 8388608
+
+[[source]]
+id = "barabama-merged"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/merged.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "barabama-wireguard"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/Barabama/FreeNodes/main/nodes/merged.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+include_protocols = ["wireguard"]
+
+[[source]]
+id = "aiboboxx-v2rayfree"
+kind = "base64"
+url = "https://raw.githubusercontent.com/aiboboxx/v2rayfree/main/sub"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "mfuu-v2ray"
+kind = "base64"
+url = "https://raw.githubusercontent.com/mfuu/v2ray/master/sub"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "mheidari-all"
+kind = "base64"
+url = "https://raw.githubusercontent.com/mheidari98/.proxy/main/all"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 90
+
+[[source]]
+id = "peasoft-nomorewalls"
+kind = "base64"
+url = "https://raw.githubusercontent.com/peasoft/NoMoreWalls/master/list.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "ts-sf-fly"
+kind = "base64"
+url = "https://raw.githubusercontent.com/ts-sf/fly/main/v2"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
+
+[[source]]
+id = "epodonios-all"
+kind = "base64"
+url = "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 90
+
+[[source]]
+id = "epodonios-stealth"
+kind = "base64"
+url = "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 90
+include_protocols = ["vless_reality", "hysteria2", "tuic"]
+
+[[source]]
+id = "barry-far-all"
+kind = "base64"
+url = "https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/All_Configs_Sub.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 90
+
+[[source]]
+id = "freefq-v2"
+kind = "base64"
+url = "https://raw.githubusercontent.com/freefq/free/master/v2"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60

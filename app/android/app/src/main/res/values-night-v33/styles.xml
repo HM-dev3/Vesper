@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@style/LaunchThemeBase">
+        <item name="android:windowBackground">@color/vesper_launch_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/vesper_launch_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_vesper_splash</item>
+        <item name="android:windowSplashScreenBehavior">icon_preferred</item>
+    </style>
+</resources>

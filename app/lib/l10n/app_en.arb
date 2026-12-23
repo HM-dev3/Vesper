@@ -1,0 +1,201 @@
+{
+  "appTitle": "Vesper",
+  "language": "Language",
+  "languageEnglish": "English",
+  "languageDari": "Dari (Afghanistan)",
+  "navHome": "Home",
+  "navLocations": "Locations",
+  "navCustomize": "Customize",
+  "navSettings": "Settings",
+  "windowsSection": "Windows",
+  "launchAtStartup": "Launch Vesper on Windows startup",
+  "minimizeToTray": "Minimize to System Tray on close",
+  "transportMode": "Transport",
+  "fullSystemTun": "Full System TUN",
+  "systemProxy": "System Proxy",
+  "enableTunAdmin": "Enable Full System TUN (Admin)",
+  "importQrImage": "Import QR image",
+  "qrFromClipboard": "QR from clipboard",
+  "browseExe": "Browse .exe",
+  "connectFastest": "Connect Fastest",
+  "switchToDnsShield": "Switch to DNS Shield",
+  "switchToVpn": "Switch to VPN",
+  "openVesper": "Open Vesper",
+  "quitVesper": "Quit Vesper",
+  "updateVerifying": "Verifying Vesper…",
+  "updateVerificationTitle": "Verification required",
+  "updateVerificationBody": "Connect to the internet to verify Vesper.",
+  "updateRetry": "Retry",
+  "updateRetrying": "Retrying…",
+  "updateStillOffline": "Still offline. Check your connection and try again.",
+  "updateAvailableTitle": "Update v{version} available",
+  "@updateAvailableTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAction": "Update",
+  "updateLockTitle": "Update required",
+  "updateLockBody": "This version of Vesper has expired. Download the latest release to continue.",
+  "updateNow": "Update now",
+  "updateLinkError": "Could not open the update link.",
+  "updateRemainingDaysHours": "{days}d {hours}h",
+  "@updateRemainingDaysHours": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "updateRemainingHoursMinutes": "{hours}h {minutes}m",
+  "@updateRemainingHoursMinutes": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "updateRemainingMinutes": "{minutes}m",
+  "@updateRemainingMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "updateRemainingLessThanMinute": "<1 min",
+  "updateRemainingSuffix": "left",
+  "updateNotificationTitle": "A new Vesper version is available",
+  "updateNotificationBody": "Version {version} is ready. {time} before this version expires.",
+  "@updateNotificationBody": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "updateNotificationBodyNoDeadline": "Version {version} is ready. Update to receive it.",
+  "@updateNotificationBodyNoDeadline": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateNotificationLockTitle": "Vesper update required",
+  "updateNotificationLockBody": "This version has expired. Open Vesper to update.",
+  "updateChannelName": "Vesper updates",
+  "updateChannelDescription": "Background version checks for Vesper",
+  "socials": "Socials",
+  "socialsHeader": "Connect & Follow",
+  "socialsSubtitle": "Official channels, releases & support",
+  "socialsSettingsEntry": "Creator & Socials",
+  "socialsDockLabel": "Official Channels & Support",
+  "updateBannerTitle": "Update v{version}",
+  "@updateBannerTitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "onboardingWelcomeTitle": "Welcome to Vesper",
+  "onboardingWelcomeSubtitle": "Private, fast, and effortless.",
+  "onboardingFeature1Title": "Fastest Encrypted VPN",
+  "onboardingFeature1Body": "Connects automatically to the fastest verified server or Cloudflare WARP with zero-leak protection.",
+  "onboardingFeature2Title": "Zero-Overhead DNS Shield & Gaming Mode",
+  "onboardingFeature2Body": "Blocks ads and trackers locally and pre-warms gaming servers without routing game traffic through the tunnel.",
+  "onboardingFeature3Title": "Local-First Privacy",
+  "onboardingFeature3Body": "Zero accounts, zero ads, zero tracking. Credentials stay sealed on your device.",
+  "onboardingContinue": "Continue",
+  "onboardingPrivacyTitle": "Privacy you can verify",
+  "onboardingPrivacyBody1": "Vesper has no user accounts and never logs your traffic. Routes use free public servers, Cloudflare WARP, or your own BYOS server.",
+  "onboardingPrivacyBody2": "DNS filtering runs entirely on your device, and the app verifies its version online through a signed update check.",
+  "onboardingAgreement": "I understand and agree to use Vesper",
+  "onboardingPermissionsTitle": "Permissions setup",
+  "onboardingPermissionsSubtitle": "Vesper needs these to protect you from the first tap.",
+  "onboardingVpnTitle": "VPN Protection",
+  "onboardingVpnBody": "Required so Android lets Vesper establish the encrypted tunnel.",
+  "onboardingNotificationsTitle": "Notifications",
+  "onboardingNotificationsBody": "Active shield status, quick disconnect, and update alerts. Android 13 and newer.",
+  "onboardingBatteryTitle": "Background stability",
+  "onboardingBatteryBody": "Optional. Stops aggressive battery managers from killing active tunnels.",
+  "onboardingGranted": "Granted",
+  "onboardingAllow": "Allow",
+  "onboardingOptional": "Optional",
+  "onboardingFinish": "Finish",
+  "follow": "Follow",
+  "gamingAntiSpike": "ANTI-SPIKE",
+  "gamingWifiOn": "Wi-Fi ON",
+  "gamingEthernetDirect": "Ethernet · Direct",
+  "gamingIdle": "Idle",
+  "gamingJitter": "JITTER",
+  "gamingWarmed": "WARMED",
+  "gamingLinkWifiLowLatency": "Wi-Fi Low-Latency",
+  "gamingLinkEthernet": "Ethernet Direct",
+  "gamingLinkCellular": "Direct Cellular",
+  "gamingLinkDirect": "Direct Link",
+  "gamingLabelLink": "LINK",
+  "gamingLabelResolver": "RESOLVER",
+  "gamingLabelWarmed": "WARMED",
+  "gamingLabelLookup": "LOOKUP",
+  "gamingLabelRouting": "ROUTING",
+  "gamingEcsSection": "Geo-Optimal Routing",
+  "gamingEcsTitle": "Geo-Optimal ECS Routing",
+  "gamingEcsSubtitle": "Prefers ECS resolvers within 8 ms so game CDNs resolve closest",
+  "firewallTitle": "App Firewall",
+  "firewallSubtitle": "Per-app network firewall",
+  "firewallResetAll": "Reset All",
+  "firewallNoneRestricted": "No apps are restricted",
+  "firewallHint": "Turn Wi-Fi or Mobile Data off to block an app on that network. Both on keeps it allowed.",
+  "firewallFilterBlocked": "Blocked",
+  "firewallFilterSystem": "System Apps",
+  "firewallActiveWifi": "Active: Wi-Fi",
+  "firewallActiveMobile": "Active: Mobile Data",
+  "firewallActiveEthernet": "Active: Ethernet",
+  "firewallActiveUnknown": "Active: Unknown network",
+  "firewallNeedsAdmin": "Administrator access is required to enforce Windows Firewall rules.",
+  "firewallWifiAllowed": "Wi-Fi allowed",
+  "firewallWifiBlocked": "Wi-Fi blocked",
+  "firewallMobileAllowed": "Mobile Data allowed",
+  "firewallMobileBlocked": "Mobile Data blocked",
+  "firewallEmptyTitle": "No matching apps",
+  "firewallEmptyBody": "Try another name or clear the filter.",
+  "firewallRestrictApps": "Restrict apps on Wi-Fi or Mobile Data",
+  "stealthBypassTitle": "Stealth Bypass",
+  "stealthAuto": "Auto",
+  "stealthMode": "Stealth",
+  "stealthArmed": "Stealth · armed",
+  "stealthRussiaIran": "Stealth · Russia & Iran",
+  "stealthAutoHint": "Engages Stealth Bypass automatically if the first handshake fails or stalls.",
+  "stealthModeHint": "DPI Bypass for Russia & Iran · prefers VLESS Reality, Hysteria2, TUIC and SS-2022 with TLS fragmentation.",
+  "regionalBypassTitle": "Regional Direct Bypass",
+  "regionalOff": "Off",
+  "regionalRussia": "Russia",
+  "regionalIran": "Iran",
+  "regionalLan": "LAN",
+  "regionalOffHint": "Route All · every site exits through the encrypted tunnel.",
+  "regionalRuHint": "Russia Direct · .ru, .рф and Russian banks & government sites stay direct. Local LAN & private networks always stay direct.",
+  "regionalIrHint": "Iran Direct · .ir and Iranian banks & domestic services stay direct. Local LAN & private networks always stay direct.",
+  "regionalLanHint": "Local LAN & Private · only local and private networks stay direct.",
+  "shortcutFirewall": "Firewall",
+  "firewallRestrictedCount": "App Firewall · {count} apps restricted",
+  "@firewallRestrictedCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+source=HaGeZi DNS Blocklists — Multi LIGHT (wildcard/light-onlydomains.txt)
+source_commit=778749c7474f1261f84d3a46a4780f03df1177f0
+source_url=https://raw.githubusercontent.com/hagezi/dns-blocklists/778749c7474f1261f84d3a46a4780f03df1177f0/wildcard/light-onlydomains.txt
+license=GPL-3.0 (HAGEZI-LICENSE.txt)
+domains=76708
+compiler=sing-box rule-set compile (1.14.4)
+sha256=c86263e4bf37451644c998335a57dc227fde3607392082664c77f712cc4f77ff

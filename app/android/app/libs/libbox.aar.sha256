@@ -1,0 +1,10 @@
+c694bdfcde096a1d9d7ba33d623400570d6195f835c1a56a711c3d357bf2aa57  libbox.aar
+size=61040926
+sing_box=v1.14.10
+source_commit=b6687472371b340a3eb800beeba34d899c5df659
+go=go1.26.10
+gomobile=v0.1.12
+target=android/arm64,android/arm,android/amd64
+android_api=24
+tags=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0
+built_at=2026-12-23T00:32:17Z

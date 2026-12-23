@@ -1,0 +1,9 @@
+rust_input: crate::api
+rust_root: rust_core
+dart_output: app/lib/src/rust
+dart_root: app
+rust_features:
+  - ffi
+web: false
+dart_entrypoint_class_name: RustLib
+type_64bit_int: true

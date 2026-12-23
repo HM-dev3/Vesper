@@ -1,0 +1,42 @@
+/target
+**/target
+/dist
+/dist-smoke
+/node_pipeline/state
+/node_pipeline/.tools
+*.log
+/.tools/
+
+# Signing material: only the public keys are committed.
+/keys/manifest_signing_key.hex
+/keys/version_signing_key.hex
+
+# Flutter
+/app/.dart_tool/
+/app/.flutter-plugins
+/app/.flutter-plugins-dependencies
+/app/build/
+/app/android/.gradle/
+/app/android/local.properties
+/app/windows/flutter/ephemeral/
+/app/macos/Flutter/ephemeral/
+/app/ios/Flutter/ephemeral/
+/app/.packages
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Phase 2 engine staging (checksum-pinned, not committed)
+/app/tool/vendor/
+/app/android/app/libs/*
+!/app/android/app/libs/libbox.aar.sha256
+/app/android/app/src/main/jniLibs/
+/app/macos/Frameworks/
+
+# Android release signing (local only)
+/app/android/key.properties
+/app/android/vesper-release.jks
+/app/android/*.keystore
