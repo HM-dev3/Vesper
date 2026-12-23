@@ -17,6 +17,16 @@ fn main() -> Result<()> {
     rt.block_on(rt.spawn(async_main()))?
 }
 
+#[cfg(windows)]
+fn host_powershell(script: &str, timeout: Duration) -> Result<String> {
+    vpn_core::windows_shell::powershell(script, timeout)
+}
+
+#[cfg(not(windows))]
+fn host_powershell(_script: &str, _timeout: Duration) -> Result<String> {
+    bail!("Windows PowerShell QA helpers are only available on Windows hosts")
+}
+
 async fn async_main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let command = args.get(1).map(String::as_str).unwrap_or("help");
@@ -160,7 +170,7 @@ fn platform(args: &[String]) -> Result<()> {
 }
 
 fn proxy_state() -> Result<()> {
-    let raw = vpn_core::windows_shell::powershell(
+    let raw = host_powershell(
         "Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings' | Select-Object ProxyEnable,ProxyServer,ProxyOverride | ConvertTo-Json -Compress",
         Duration::from_secs(20),
     )?;
@@ -765,7 +775,7 @@ fn recover(args: &[String]) -> Result<()> {
             "kill_switch": api::windows_kill_switch_status(),
         }))?
     );
-    let raw = vpn_core::windows_shell::powershell(
+    let raw = host_powershell(
         "Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings' | Select-Object ProxyEnable,ProxyServer | ConvertTo-Json -Compress",
         Duration::from_secs(20),
     )?;
