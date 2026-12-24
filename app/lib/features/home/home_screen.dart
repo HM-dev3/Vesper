@@ -115,14 +115,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (previous == null ||
           (previous.center - centerLocal).distance > 0.25 ||
           (previous.radius - radius).abs() > 0.25) {
-        _gamingAnchor.value = GamingAnchor(
-          center: centerLocal,
-          radius: radius,
-        );
+        _gamingAnchor.value = GamingAnchor(center: centerLocal, radius: radius);
       }
     });
   }
-
 
   String _gamingLinkLabel(DnsShieldController dns) {
     if (dns.gamingWifiOptimized) {
@@ -133,6 +129,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     return AppLocale.tr('Idle');
   }
+
   bool _dnsSelected = false;
   bool _initialized = false;
   bool _resumed = true;
@@ -360,8 +357,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         : '';
     final liveNote = vpnConnected ? (tunnel.status?.message ?? '').trim() : '';
     final rerouteNote = liveNote.startsWith('Re-') ? liveNote : '';
-    final warpSpeedLabel =
-        fastest.warpFirst && fastest.lastTunnelMbps != null
+    final warpSpeedLabel = fastest.warpFirst && fastest.lastTunnelMbps != null
         ? ' · ${fastest.lastTunnelMbps!.toStringAsFixed(0)} Mbps'
         : '';
     final headline = dnsConnected
@@ -391,7 +387,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : mode == 'double_hop'
               ? 'Double-Hop · ${statusLocation.isEmpty ? selectedLocation : statusLocation}'
               : (stealthActive ? '$stealthLabel · ' : '') +
-                    (statusLocation.isEmpty ? selectedLocation : statusLocation) +
+                    (statusLocation.isEmpty
+                        ? selectedLocation
+                        : statusLocation) +
                     (fastestMode ? warpSpeedLabel : ''))
         : dnsActiveView
         ? 'Encrypted DNS · ${dns.resolver}'
@@ -407,414 +405,448 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return KeyedSubtree(
       key: _stageKey,
       child: MonochromeLightField(
-      state: lightState,
-      active: widget.active,
-      motion: preferences.value.backgroundMotion,
-      gaming: dns.gamingEnabled,
-      anchor: _gamingAnchor,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 0),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Image.asset(
-                    'assets/branding/vesper_shield.png',
-                    width: 22,
-                    height: 28,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.high,
-                  ),
-                  const SizedBox(width: 9),
-                  VText(
-                    'VESPER',
-                    style: AppTypography.ui(
-                      15,
-                      FontWeight.w600,
-                      letterSpacing: 3.6,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const SupportButton(),
-                            const SizedBox(width: 8),
-                            if (widget.showSocialsButton) ...[
-                              const ConnectHubButton(),
-                              const SizedBox(width: 8),
-                            ],
-                            if (tunnel.snapshot.phase ==
-                                TunnelPhase.error) ...[
-                              GlassButton(
-                                label: 'Diagnose',
-                                onPressed: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => const DiagnosticsScreen(
-                                        autoRun: true,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                            _StatusPill(
-                              label: status,
-                              connected: anyConnected,
-                              busy: anyBusy,
-                              warning:
-                                  !anyBusy &&
-                                  !anyConnected &&
-                                  (tunnel.snapshot.phase ==
-                                          TunnelPhase.error ||
-                                      dns.errorCode.isNotEmpty),
-                              backgrounded: !lifecycle.foreground,
-                            ),
-                          ],
+        state: lightState,
+        active: widget.active,
+        motion: preferences.value.backgroundMotion,
+        gaming: dns.gamingEnabled,
+        anchor: _gamingAnchor,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 20, 0),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final media = MediaQuery.of(context);
+                final compact =
+                    media.size.height < 700 || media.textScaler.scale(1) > 1.2;
+                final content = Column(
+                  children: [
+                    Row(
+                      children: [
+                        Image.asset(
+                          'assets/branding/vesper_shield.png',
+                          width: 22,
+                          height: 28,
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.high,
                         ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              EngineSwitch(
-                dnsSelected: dnsActiveView,
-                onChanged: (value) {
-                  if (anyConnected || anyBusy || value == dnsActiveView) {
-                    return;
-                  }
-                  setState(() => _dnsSelected = value);
-                  _syncTelemetry();
-                },
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final maxTextWidth = (box.maxWidth - 16).clamp(
-                      220.0,
-                      520.0,
-                    );
-                    return Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: SizedBox(
-                          width: box.maxWidth,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              VText(
-                                headline,
-                                textAlign: TextAlign.center,
-                                style: AppTypography.ui(
-                                  34,
-                                  FontWeight.w600,
-                                  height: 1.05,
-                                  letterSpacing: -1.1,
-                                ),
-                              ),
-                              const SizedBox(height: 7),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: maxTextWidth,
-                                ),
-                                child: VText(
-                                  subline,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: AppTypography.ui(
-                                    12,
-                                    FontWeight.w400,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                              if (needsAdmin) ...[
-                                const SizedBox(height: 10),
-                                GlassButton(
-                                  label: AppLocale.tr(
-                                    'Enable administrator mode',
-                                  ),
-                                  icon: Icons.admin_panel_settings_outlined,
-                                  onPressed: () => windows.relaunchElevated(
-                                    start: dns.requiresElevation
-                                        ? 'dns'
-                                        : 'connect',
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: maxTextWidth,
-                                  ),
-                                  child: VText(
-                                    AppLocale.tr(
-                                      'Administrator access is required to route Windows DNS or create the Wintun TUN adapter.',
-                                    ),
-                                    textAlign: TextAlign.center,
-                                    style: AppTypography.ui(
-                                      10,
-                                      FontWeight.w400,
-                                      color: AppColors.textMuted,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 26),
-                              KeyedSubtree(
-                                key: _orbKey,
-                                child: PowerOrb(
-                                  key: const Key('powerOrbAnchor'),
-                                  state: _orbState(
-                                    dnsActiveView,
-                                    tunnel,
-                                    dns,
-                                    fastest,
-                                  ),
-                                  stateLabel: _orbLabel(
-                                    dnsActiveView,
-                                    tunnel,
-                                    dns,
-                                    fastest,
-                                  ),
-                                  interactive: true,
-                                  onTap: _toggle,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              VText(
-                                fastest.racing || fastest.connecting || vpnBusy
-                                    ? 'Tap to cancel'
-                                    : dnsActiveView
-                                    ? (dnsConnected
-                                          ? 'Tap to stop DNS'
-                                          : 'Tap to activate DNS Shield')
-                                    : (vpnConnected
-                                          ? 'Tap to disconnect'
-                                          : 'Tap to protect this device'),
-                                style: AppTypography.ui(
-                                  10.5,
-                                  FontWeight.w400,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            ],
+                        const SizedBox(width: 9),
+                        VText(
+                          'VESPER',
+                          style: AppTypography.ui(
+                            15,
+                            FontWeight.w600,
+                            letterSpacing: 3.6,
                           ),
                         ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              _DestinationBar(
-                icon: dnsActiveView
-                    ? Icons.dns_outlined
-                    : fastestMode
-                    ? Icons.bolt_rounded
-                    : mode == 'double_hop'
-                    ? Icons.route_outlined
-                    : mode == 'warp_fast_shield'
-                    ? Icons.bolt_outlined
-                    : Icons.public_rounded,
-                countryCode: !dnsActiveView && mode != 'warp_fast_shield'
-                    ? (fastestMode
-                          ? fastest.winner?.countryCode
-                          : bucket?.countryCode)
-                    : null,
-                fastestSelected: fastestMode,
-                onFastest: dnsActiveView
-                    ? null
-                    : () async {
-                        if (fastest.busy || vpnBusy || dnsBusy) {
-                          return;
-                        }
-                        await fastest.startAndConnect(directory.locations);
-                      },
-                title: dnsActiveView
-                    ? dns.resolver
-                    : fastestMode
-                    ? 'Fastest'
-                    : selectedLocation,
-                subtitle: dnsActiveView
-                    ? (dns.transport.isEmpty
-                          ? 'Encrypted DNS'
-                          : '${dns.transport} · Encrypted DNS')
-                    : fastestMode
-                    ? fastest.progressLabel
-                    : mode == 'warp_fast_shield'
-                    ? 'Cloudflare WARP · automatic'
-                    : _modeName(mode),
-                trailingLabel: dnsActiveView ? 'DNS Options' : 'VPN Options',
-                onTap: dnsActiveView
-                    ? () => widget.onOpenCustomize('dns')
-                    : widget.onOpenLocations,
-                onOptions: () =>
-                    widget.onOpenCustomize(dnsActiveView ? 'dns' : 'vpn'),
-              ),
-              const SizedBox(height: 12),
-              _TelemetryBar(
-                values: dnsActiveView
-                    ? [
-                        ('BLOCKED', formatInteger(dns.blocked)),
-                        ('SPEED', dns.avgCachedLabel),
-                        (
-                          'PROTOCOL',
-                          dns.transport.isEmpty ? '—' : dns.transport,
-                        ),
-                      ]
-                    : [
-                        (
-                          'LOCATION',
-                          vpnConnected
-                              ? '${tunnel.status?.exitCountry ?? '—'} ${tunnel.status?.exitCity ?? ''}'
-                              : '—',
-                        ),
-                        (
-                          'DOWN',
-                          vpnConnected
-                              ? formatRate(tunnel.metrics?.downBps)
-                              : '—',
-                        ),
-                        (
-                          'UP',
-                          vpnConnected
-                              ? formatRate(tunnel.metrics?.upBps)
-                              : '—',
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SupportButton(),
+                                  const SizedBox(width: 8),
+                                  if (widget.showSocialsButton) ...[
+                                    const ConnectHubButton(),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  if (tunnel.snapshot.phase ==
+                                      TunnelPhase.error) ...[
+                                    GlassButton(
+                                      label: 'Diagnose',
+                                      onPressed: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                const DiagnosticsScreen(
+                                                  autoRun: true,
+                                                ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  _StatusPill(
+                                    label: status,
+                                    connected: anyConnected,
+                                    busy: anyBusy,
+                                    warning:
+                                        !anyBusy &&
+                                        !anyConnected &&
+                                        (tunnel.snapshot.phase ==
+                                                TunnelPhase.error ||
+                                            dns.errorCode.isNotEmpty),
+                                    backgrounded: !lifecycle.foreground,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ],
-              ),
-              const SizedBox(height: 10),
-              if (dns.gamingEnabled) ...[
-                _TelemetryBar(
-                  values: [
-                    ('LINK', _gamingLinkLabel(dns)),
-                    ('RESOLVER', dns.gamingResolver.isEmpty ? '—' : dns.gamingResolver),
-                    (
-                      'JITTER',
-                      dns.gamingJitterMs > 0
-                          ? '${dns.gamingJitterMs.toStringAsFixed(1)} ms'
-                          : '—',
                     ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _TelemetryBar(
-                  values: [
-                    ('WARMED', '${dns.gamingPrewarmed}'),
-                    (
-                      'LOOKUP',
-                      dns.gamingCacheHitUs > 0
-                          ? '${(dns.gamingCacheHitUs / 1000).toStringAsFixed(2)} ms'
-                          : '—',
+                    const SizedBox(height: 10),
+                    EngineSwitch(
+                      dnsSelected: dnsActiveView,
+                      onChanged: (value) {
+                        if (anyConnected || anyBusy || value == dnsActiveView) {
+                          return;
+                        }
+                        setState(() => _dnsSelected = value);
+                        _syncTelemetry();
+                      },
                     ),
-                    ('ROUTING', dns.ecsRoutingEnabled ? 'ECS' : 'Standard'),
-                  ],
-                ),
-                const SizedBox(height: 10),
-              ],
-              if (!dnsActiveView) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
                     Expanded(
-                      child: _QuickAction(
-                        label: 'Gaming',
-                        icon: Icons.sports_esports_outlined,
-                        highlighted: true,
-                        value: dns.gamingEnabled ? 'On' : null,
-                        onTap: () async {
-                          if (tunnel.isConnected || tunnel.isBusy) {
-                            await tunnel.disconnect();
-                          }
-                          await dns.connectAndEnableGaming();
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final maxTextWidth = (box.maxWidth - 16).clamp(
+                            220.0,
+                            520.0,
+                          );
+                          return Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: SizedBox(
+                                width: box.maxWidth,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    VText(
+                                      headline,
+                                      textAlign: TextAlign.center,
+                                      style: AppTypography.ui(
+                                        34,
+                                        FontWeight.w600,
+                                        height: 1.05,
+                                        letterSpacing: -1.1,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 7),
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: maxTextWidth,
+                                      ),
+                                      child: VText(
+                                        subline,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: AppTypography.ui(
+                                          12,
+                                          FontWeight.w400,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (needsAdmin) ...[
+                                      const SizedBox(height: 10),
+                                      GlassButton(
+                                        label: AppLocale.tr(
+                                          'Enable administrator mode',
+                                        ),
+                                        icon:
+                                            Icons.admin_panel_settings_outlined,
+                                        onPressed: () =>
+                                            windows.relaunchElevated(
+                                              start: dns.requiresElevation
+                                                  ? 'dns'
+                                                  : 'connect',
+                                            ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          maxWidth: maxTextWidth,
+                                        ),
+                                        child: VText(
+                                          AppLocale.tr(
+                                            'Administrator access is required to route Windows DNS or create the Wintun TUN adapter.',
+                                          ),
+                                          textAlign: TextAlign.center,
+                                          style: AppTypography.ui(
+                                            10,
+                                            FontWeight.w400,
+                                            color: AppColors.textMuted,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 26),
+                                    KeyedSubtree(
+                                      key: _orbKey,
+                                      child: PowerOrb(
+                                        key: const Key('powerOrbAnchor'),
+                                        state: _orbState(
+                                          dnsActiveView,
+                                          tunnel,
+                                          dns,
+                                          fastest,
+                                        ),
+                                        stateLabel: _orbLabel(
+                                          dnsActiveView,
+                                          tunnel,
+                                          dns,
+                                          fastest,
+                                        ),
+                                        interactive: true,
+                                        onTap: _toggle,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    VText(
+                                      fastest.racing ||
+                                              fastest.connecting ||
+                                              vpnBusy
+                                          ? 'Tap to cancel'
+                                          : dnsActiveView
+                                          ? (dnsConnected
+                                                ? 'Tap to stop DNS'
+                                                : 'Tap to activate DNS Shield')
+                                          : (vpnConnected
+                                                ? 'Tap to disconnect'
+                                                : 'Tap to protect this device'),
+                                      style: AppTypography.ui(
+                                        10.5,
+                                        FontWeight.w400,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
                         },
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _QuickAction(
-                        label: 'Firewall',
-                        icon: Icons.shield_outlined,
-                        highlighted: true,
-                        value: firewall.restrictedCount == 0
-                            ? null
-                            : '${firewall.restrictedCount}',
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const AppFirewallScreen(),
+                    _DestinationBar(
+                      icon: dnsActiveView
+                          ? Icons.dns_outlined
+                          : fastestMode
+                          ? Icons.bolt_rounded
+                          : mode == 'double_hop'
+                          ? Icons.route_outlined
+                          : mode == 'warp_fast_shield'
+                          ? Icons.bolt_outlined
+                          : Icons.public_rounded,
+                      countryCode: !dnsActiveView && mode != 'warp_fast_shield'
+                          ? (fastestMode
+                                ? fastest.winner?.countryCode
+                                : bucket?.countryCode)
+                          : null,
+                      fastestSelected: fastestMode,
+                      onFastest: dnsActiveView
+                          ? null
+                          : () async {
+                              if (fastest.busy || vpnBusy || dnsBusy) {
+                                return;
+                              }
+                              await fastest.startAndConnect(
+                                directory.locations,
+                              );
+                            },
+                      title: dnsActiveView
+                          ? dns.resolver
+                          : fastestMode
+                          ? 'Fastest'
+                          : selectedLocation,
+                      subtitle: dnsActiveView
+                          ? (dns.transport.isEmpty
+                                ? 'Encrypted DNS'
+                                : '${dns.transport} · Encrypted DNS')
+                          : fastestMode
+                          ? fastest.progressLabel
+                          : mode == 'warp_fast_shield'
+                          ? 'Cloudflare WARP · automatic'
+                          : _modeName(mode),
+                      trailingLabel: dnsActiveView
+                          ? 'DNS Options'
+                          : 'VPN Options',
+                      onTap: dnsActiveView
+                          ? () => widget.onOpenCustomize('dns')
+                          : widget.onOpenLocations,
+                      onOptions: () =>
+                          widget.onOpenCustomize(dnsActiveView ? 'dns' : 'vpn'),
+                    ),
+                    const SizedBox(height: 12),
+                    _TelemetryBar(
+                      values: dnsActiveView
+                          ? [
+                              ('BLOCKED', formatInteger(dns.blocked)),
+                              ('SPEED', dns.avgCachedLabel),
+                              (
+                                'PROTOCOL',
+                                dns.transport.isEmpty ? '—' : dns.transport,
+                              ),
+                            ]
+                          : [
+                              (
+                                'LOCATION',
+                                vpnConnected
+                                    ? '${tunnel.status?.exitCountry ?? '—'} ${tunnel.status?.exitCity ?? ''}'
+                                    : '—',
+                              ),
+                              (
+                                'DOWN',
+                                vpnConnected
+                                    ? formatRate(tunnel.metrics?.downBps)
+                                    : '—',
+                              ),
+                              (
+                                'UP',
+                                vpnConnected
+                                    ? formatRate(tunnel.metrics?.upBps)
+                                    : '—',
+                              ),
+                            ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (dns.gamingEnabled) ...[
+                      _TelemetryBar(
+                        values: [
+                          ('LINK', _gamingLinkLabel(dns)),
+                          (
+                            'RESOLVER',
+                            dns.gamingResolver.isEmpty
+                                ? '—'
+                                : dns.gamingResolver,
                           ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (dnsActiveView)
-                Row(
-                  children: [
-                    Expanded(
-                      child: _QuickAction(
-                        label: 'Gaming',
-                        icon: Icons.sports_esports_outlined,
-                        highlighted: true,
-                        value: dns.gamingEnabled ? 'On' : null,
-                        onTap: dns.toggleGaming,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _QuickAction(
-                        label: 'Speed Test',
-                        icon: Icons.speed_rounded,
-                        onTap: () => showDnsRacerSheet(context),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _QuickAction(
-                        label: 'Activity',
-                        icon: Icons.receipt_long_outlined,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const DnsQueryFeedScreen(),
+                          (
+                            'JITTER',
+                            dns.gamingJitterMs > 0
+                                ? '${dns.gamingJitterMs.toStringAsFixed(1)} ms'
+                                : '—',
                           ),
-                        ),
+                        ],
                       ),
-                    ),
-                  ],
-                )
-              else if (mode == 'double_hop')
-                Row(
-                  children: [
-                    const Icon(Icons.route_outlined, size: 14),
-                    const SizedBox(width: 7),
-                    VText(
-                      'Double-Hop enabled · WARP + selected country',
-                      style: AppTypography.ui(
-                        10.5,
-                        FontWeight.w400,
-                        color: AppColors.textMuted,
+                      const SizedBox(height: 8),
+                      _TelemetryBar(
+                        values: [
+                          ('WARMED', '${dns.gamingPrewarmed}'),
+                          (
+                            'LOOKUP',
+                            dns.gamingCacheHitUs > 0
+                                ? '${(dns.gamingCacheHitUs / 1000).toStringAsFixed(2)} ms'
+                                : '—',
+                          ),
+                          (
+                            'ROUTING',
+                            dns.ecsRoutingEnabled ? 'ECS' : 'Standard',
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (!dnsActiveView) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _QuickAction(
+                              label: 'Gaming',
+                              icon: Icons.sports_esports_outlined,
+                              highlighted: true,
+                              value: dns.gamingEnabled ? 'On' : null,
+                              onTap: () async {
+                                if (tunnel.isConnected || tunnel.isBusy) {
+                                  await tunnel.disconnect();
+                                }
+                                await dns.connectAndEnableGaming();
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _QuickAction(
+                              label: 'Firewall',
+                              icon: Icons.shield_outlined,
+                              highlighted: true,
+                              value: firewall.restrictedCount == 0
+                                  ? null
+                                  : '${firewall.restrictedCount}',
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const AppFirewallScreen(),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (dnsActiveView)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _QuickAction(
+                              label: 'Gaming',
+                              icon: Icons.sports_esports_outlined,
+                              highlighted: true,
+                              value: dns.gamingEnabled ? 'On' : null,
+                              onTap: dns.toggleGaming,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _QuickAction(
+                              label: 'Speed Test',
+                              icon: Icons.speed_rounded,
+                              onTap: () => showDnsRacerSheet(context),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _QuickAction(
+                              label: 'Activity',
+                              icon: Icons.receipt_long_outlined,
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const DnsQueryFeedScreen(),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (mode == 'double_hop')
+                      Row(
+                        children: [
+                          const Icon(Icons.route_outlined, size: 14),
+                          const SizedBox(width: 7),
+                          VText(
+                            'Double-Hop enabled · WARP + selected country',
+                            style: AppTypography.ui(
+                              10.5,
+                              FontWeight.w400,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 8),
                   ],
-                ),
-              const SizedBox(height: 8),
-            ],
+                );
+                if (!compact) {
+                  return content;
+                }
+                return SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: SizedBox(
+                    height: box.maxHeight > 560 ? box.maxHeight : 560,
+                    child: content,
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
-    ),
     );
   }
 
@@ -1181,7 +1213,9 @@ class _QuickAction extends StatelessWidget {
             color: highlighted ? AppColors.glassTint : AppColors.subtle,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: highlighted ? AppColors.activeHairline : AppColors.hairline,
+              color: highlighted
+                  ? AppColors.activeHairline
+                  : AppColors.hairline,
               width: highlighted ? 1.1 : 0.8,
             ),
             boxShadow: highlighted

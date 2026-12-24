@@ -1,10 +1,10 @@
 {
-    "latest_version": "1.1.1",
-    "latest_build": 3,
-    "release_utc": "2026-12-24T09:47:57Z",
-    "deadline_utc": "2026-12-31T09:47:57Z",
+    "latest_version": "1.1.2",
+    "latest_build": 4,
+    "release_utc": "2026-12-24T19:50:29Z",
+    "deadline_utc": "2026-12-31T19:50:29Z",
     "release_page_url": "https://github.com/HM-dev3/Vesper/releases/latest",
     "android_download_url": "https://github.com/HM-dev3/Vesper/releases/latest",
-    "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.1/Vesper-Setup-1.1.1-x64.exe",
-    "notes_en": "Vesper 1.1.1 delivers the 2x speed overhaul: fast Hyper-Race connects in about a second, zero-config multi-protocol routing across Cloudflare WARP, Hysteria2, VLESS Reality and record-fragmented TLS, a freshly verified zero-MITM server directory with stale-mirror protection, a 3-second Auto-Heal watchdog, and fixes for legacy Shadowsocks locations, manual location hangs and stale directory downgrades."
+    "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.2/Vesper-Setup-1.1.2-x64.exe",
+    "notes_en": "Vesper 1.1.2 fixes bottom navigation overlap and clipped content on smaller and 3-button-navigation phones such as Galaxy A12: the dock no longer covers Home quick actions or any tab, layouts scroll safely on short screens and large text, and a tab-switch crash was fixed."
 }

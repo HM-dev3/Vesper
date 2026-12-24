@@ -75,9 +75,9 @@ fn data_dir(args: &[String]) -> PathBuf {
 
 fn gate(args: &[String]) -> Result<()> {
     let directory = data_dir(args);
-    let version = args.get(3).cloned().unwrap_or_else(|| "1.1.1".into());
+    let version = args.get(3).cloned().unwrap_or_else(|| "1.1.2".into());
     api::init_core(Some(directory.display().to_string()))?;
-    let report = api::gate_offline(version, Some(3), false);
+    let report = api::gate_offline(version, Some(4), false);
     let guard = vpn_core::integrity::engine_guard("qa");
     println!(
         "{}",
@@ -138,8 +138,8 @@ async fn gate_online() -> Result<()> {
             signature.trim().to_string(),
             date_ms,
             url.clone(),
-            "1.1.1".into(),
-            Some(3),
+            "1.1.2".into(),
+            Some(4),
             true,
             false,
         );
@@ -450,7 +450,7 @@ async fn diagnose(args: &[String]) -> Result<()> {
     };
     let report = vpn_core::diagnostics::run_full_host_diagnostic(
         nodes,
-        "Vesper 1.1.1+3 (Windows test)",
+        "Vesper 1.1.2+4 (Windows test)",
         &os_label,
         &transport_label,
     )

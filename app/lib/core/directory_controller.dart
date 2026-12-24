@@ -50,7 +50,10 @@ class DirectoryController extends ChangeNotifier {
             city: bucket.city,
             tier: bucket.tier,
             nodes: bucket.nodes
-                .where((node) => !Platform.isAndroid || _androidProtocolSupported(node))
+                .where(
+                  (node) =>
+                      !Platform.isAndroid || _androidProtocolSupported(node),
+                )
                 .toList(growable: false),
           ),
         )
@@ -190,9 +193,12 @@ class DirectoryController extends ChangeNotifier {
 
   void cancelLatencyRefresh() {
     _probeGeneration++;
+    final changed = _latencyRefreshing || _pinging.isNotEmpty;
     _latencyRefreshing = false;
     _pinging.clear();
-    notifyListeners();
+    if (changed && hasListeners) {
+      notifyListeners();
+    }
   }
 
   EndpointNode? nodeById(String nodeId) {
@@ -306,7 +312,9 @@ class DirectoryController extends ChangeNotifier {
           loaded.manifest.generatedAt < current.generatedAt) {
         _syncNote =
             'Kept the newer signed directory; the mirror copy is older.';
-        debugPrint('Directory downgrade blocked: mirror=${loaded.manifest.generatedAt} current=${current.generatedAt}');
+        debugPrint(
+          'Directory downgrade blocked: mirror=${loaded.manifest.generatedAt} current=${current.generatedAt}',
+        );
         return;
       }
       _apply(loaded);
@@ -375,10 +383,12 @@ class DirectoryController extends ChangeNotifier {
   int _byRuntimeQuality(EndpointNode left, EndpointNode right) {
     final leftPing = _pings[left.id];
     final rightPing = _pings[right.id];
-    final leftLatency =
-        (leftPing != null && leftPing.ok) ? leftPing.latencyMs : null;
-    final rightLatency =
-        (rightPing != null && rightPing.ok) ? rightPing.latencyMs : null;
+    final leftLatency = (leftPing != null && leftPing.ok)
+        ? leftPing.latencyMs
+        : null;
+    final rightLatency = (rightPing != null && rightPing.ok)
+        ? rightPing.latencyMs
+        : null;
     if ((leftLatency != null) != (rightLatency != null)) {
       return leftLatency != null ? -1 : 1;
     }
@@ -426,35 +436,38 @@ class DirectoryController extends ChangeNotifier {
       add(selected);
     }
 
-    final anchor = (targetPrimary != null &&
+    final anchor =
+        (targetPrimary != null &&
             (primary != null || !_quarantined.contains(targetPrimary.id)))
         ? targetPrimary
         : (ordered.isNotEmpty ? ordered.first : null);
     final anchorBucket = anchor == null ? null : bucketFor(anchor.id);
     if (anchorBucket != null) {
-      final sameCity = anchorBucket.nodes
-          .where(
-            (node) =>
-                !_quarantined.contains(node.id) && !seen.contains(node.id),
-          )
-          .toList(growable: false)
-        ..sort(_byRuntimeQuality);
+      final sameCity =
+          anchorBucket.nodes
+              .where(
+                (node) =>
+                    !_quarantined.contains(node.id) && !seen.contains(node.id),
+              )
+              .toList(growable: false)
+            ..sort(_byRuntimeQuality);
       if (sameCity.isNotEmpty) {
         add(sameCity.first);
       }
-      final sameCountry = locations
-          .where(
-            (location) =>
-                location.countryCode == anchorBucket.countryCode &&
-                location.city != anchorBucket.city,
-          )
-          .expand((location) => location.nodes)
-          .where(
-            (node) =>
-                !_quarantined.contains(node.id) && !seen.contains(node.id),
-          )
-          .toList(growable: false)
-        ..sort(_byRuntimeQuality);
+      final sameCountry =
+          locations
+              .where(
+                (location) =>
+                    location.countryCode == anchorBucket.countryCode &&
+                    location.city != anchorBucket.city,
+              )
+              .expand((location) => location.nodes)
+              .where(
+                (node) =>
+                    !_quarantined.contains(node.id) && !seen.contains(node.id),
+              )
+              .toList(growable: false)
+            ..sort(_byRuntimeQuality);
       if (sameCountry.isNotEmpty) {
         add(sameCountry.first);
       }
@@ -472,11 +485,12 @@ class DirectoryController extends ChangeNotifier {
         }
       }
     }
-    final countryQueues = byCountry.values
-        .map((list) => list..sort(_byRuntimeQuality))
-        .where((list) => list.isNotEmpty)
-        .toList(growable: false)
-      ..sort((left, right) => _byRuntimeQuality(left.first, right.first));
+    final countryQueues =
+        byCountry.values
+            .map((list) => list..sort(_byRuntimeQuality))
+            .where((list) => list.isNotEmpty)
+            .toList(growable: false)
+          ..sort((left, right) => _byRuntimeQuality(left.first, right.first));
 
     var depth = 0;
     while (ordered.length < limit) {
@@ -509,14 +523,15 @@ class DirectoryController extends ChangeNotifier {
           tailSeen.add(selected.id)) {
         quarantinedTail.add(selected);
       }
-      final directoryQuarantined = locations
-          .expand((bucket) => bucket.nodes)
-          .where(
-            (node) =>
-                _quarantined.contains(node.id) && tailSeen.add(node.id),
-          )
-          .toList(growable: false)
-        ..sort(_byRuntimeQuality);
+      final directoryQuarantined =
+          locations
+              .expand((bucket) => bucket.nodes)
+              .where(
+                (node) =>
+                    _quarantined.contains(node.id) && tailSeen.add(node.id),
+              )
+              .toList(growable: false)
+            ..sort(_byRuntimeQuality);
       quarantinedTail.addAll(directoryQuarantined);
       for (final node in quarantinedTail) {
         add(node);

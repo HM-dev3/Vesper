@@ -45,7 +45,10 @@ class _LocationsScreenState extends State<LocationsScreen> {
   void didUpdateWidget(covariant LocationsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active && !widget.active) {
-      context.read<DirectoryController>().cancelLatencyRefresh();
+      final directory = context.read<DirectoryController>();
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => directory.cancelLatencyRefresh(),
+      );
     }
   }
 
@@ -200,26 +203,50 @@ class _LocationsScreenState extends State<LocationsScreen> {
           ),
           Expanded(
             child: directory.locations.isEmpty && !directory.loading
-                ? _EmptyDirectory(
-                    onRefresh: directory.refresh,
-                    onOpenSettings: widget.onOpenSettings,
+                ? ListView(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      16,
+                      20,
+                      24,
+                    ),
+                    children: [
+                      _EmptyDirectory(
+                        onRefresh: directory.refresh,
+                        onOpenSettings: widget.onOpenSettings,
+                      ),
+                    ],
                   )
                 : ranked.isEmpty
-                ? EmptyState(
-                    icon: Icons.search_off_rounded,
-                    title: 'No matching locations',
-                    message:
-                        'Try a country name, city, or two-letter country code.',
-                    action: GlassButton(
-                      label: 'Clear search',
-                      onPressed: () {
-                        _search.clear();
-                        setState(() {});
-                      },
+                ? ListView(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      16,
+                      20,
+                      24,
                     ),
+                    children: [
+                      EmptyState(
+                        icon: Icons.search_off_rounded,
+                        title: 'No matching locations',
+                        message: 'Try a country name, city, or two-letter country code.',
+                        action: GlassButton(
+                          label: 'Clear search',
+                          onPressed: () {
+                            _search.clear();
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                    ],
                   )
                 : ListView(
-                    padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 20),
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      0,
+                      20,
+                      20,
+                    ),
                     children: [
                       Consumer<FastestController>(
                         builder: (context, fastest, _) => _FastestRow(

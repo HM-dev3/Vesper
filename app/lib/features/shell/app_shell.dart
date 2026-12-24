@@ -378,10 +378,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final pool = directory.connectionPool(
       limit: 12,
       preferred: privateServer != null
-          ? [
-              privateServer.node,
-              ...vault.servers.map((server) => server.node),
-            ]
+          ? [privateServer.node, ...vault.servers.map((server) => server.node)]
           : const [],
     );
     if (mode == 'warp_fast_shield') {
@@ -539,42 +536,29 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 ),
               );
             }
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: SafeArea(
-                    bottom: false,
-                    child: Column(
-                      children: [
-                        if (updateVisible)
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-                            child: UpdateWarningBannerHost(),
-                          ),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 88),
-                            child: IndexedStack(
-                              index: _index,
-                              children: screens,
-                            ),
-                          ),
-                        ),
-                      ],
+            final bottomInset = MediaQuery.paddingOf(context).bottom;
+            return SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  if (updateVisible)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: UpdateWarningBannerHost(),
+                    ),
+                  Expanded(
+                    child: IndexedStack(index: _index, children: screens),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottomInset),
+                    child: _FloatingDock(
+                      index: _index,
+                      destinations: _destinations,
+                      onSelected: _select,
                     ),
                   ),
-                ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 10 + MediaQuery.paddingOf(context).bottom,
-                  child: _FloatingDock(
-                    index: _index,
-                    destinations: _destinations,
-                    onSelected: _select,
-                  ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         ),

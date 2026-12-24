@@ -20,6 +20,10 @@ import 'package:vesper/core/private_vault_controller.dart';
 import 'package:vesper/core/theme_controller.dart';
 import 'package:vesper/core/tunnel_controller.dart';
 import 'package:vesper/core/windows_controller.dart';
+import 'package:vesper/core/update/update_client.dart';
+import 'package:vesper/core/update/update_gate_controller.dart';
+import 'package:vesper/core/update/update_store.dart';
+import 'package:vesper/features/shell/app_shell.dart';
 import 'package:vesper/features/config/customize_screen.dart';
 import 'package:vesper/features/config/settings_screen.dart';
 import 'package:vesper/features/connect/dns_query_feed_screen.dart';
@@ -168,7 +172,9 @@ void main() {
           ChangeNotifierProvider<WindowsController>.value(
             value: WindowsController(),
           ),
-          ChangeNotifierProvider<FirewallController>.value(value: FirewallController()),
+          ChangeNotifierProvider<FirewallController>.value(
+            value: FirewallController(),
+          ),
         ],
         child: MaterialApp(
           theme: buildAppTheme(),
@@ -516,9 +522,27 @@ void main() {
         city: 'Paris',
         tier: LocationTier.tier1,
         nodes: [
-          node('fr-paris-1', countryCode: 'FR', countryName: 'France', city: 'Paris', quality: 0.95),
-          node('fr-paris-2', countryCode: 'FR', countryName: 'France', city: 'Paris', quality: 0.90),
-          node('fr-paris-3', countryCode: 'FR', countryName: 'France', city: 'Paris', quality: 0.88),
+          node(
+            'fr-paris-1',
+            countryCode: 'FR',
+            countryName: 'France',
+            city: 'Paris',
+            quality: 0.95,
+          ),
+          node(
+            'fr-paris-2',
+            countryCode: 'FR',
+            countryName: 'France',
+            city: 'Paris',
+            quality: 0.90,
+          ),
+          node(
+            'fr-paris-3',
+            countryCode: 'FR',
+            countryName: 'France',
+            city: 'Paris',
+            quality: 0.88,
+          ),
         ],
       ),
       LocationBucket(
@@ -527,7 +551,13 @@ void main() {
         city: 'Marseille',
         tier: LocationTier.tier1,
         nodes: [
-          node('fr-mrs-1', countryCode: 'FR', countryName: 'France', city: 'Marseille', quality: 0.85),
+          node(
+            'fr-mrs-1',
+            countryCode: 'FR',
+            countryName: 'France',
+            city: 'Marseille',
+            quality: 0.85,
+          ),
         ],
       ),
       LocationBucket(
@@ -536,8 +566,20 @@ void main() {
         city: 'Frankfurt',
         tier: LocationTier.tier1,
         nodes: [
-          node('de-fra-1', countryCode: 'DE', countryName: 'Germany', city: 'Frankfurt', quality: 0.92),
-          node('de-fra-2', countryCode: 'DE', countryName: 'Germany', city: 'Frankfurt', quality: 0.70),
+          node(
+            'de-fra-1',
+            countryCode: 'DE',
+            countryName: 'Germany',
+            city: 'Frankfurt',
+            quality: 0.92,
+          ),
+          node(
+            'de-fra-2',
+            countryCode: 'DE',
+            countryName: 'Germany',
+            city: 'Frankfurt',
+            quality: 0.70,
+          ),
         ],
       ),
       LocationBucket(
@@ -546,8 +588,20 @@ void main() {
         city: 'Amsterdam',
         tier: LocationTier.tier1,
         nodes: [
-          node('nl-ams-1', countryCode: 'NL', countryName: 'Netherlands', city: 'Amsterdam', quality: 0.91),
-          node('nl-ams-q', countryCode: 'NL', countryName: 'Netherlands', city: 'Amsterdam', quality: 0.99),
+          node(
+            'nl-ams-1',
+            countryCode: 'NL',
+            countryName: 'Netherlands',
+            city: 'Amsterdam',
+            quality: 0.91,
+          ),
+          node(
+            'nl-ams-q',
+            countryCode: 'NL',
+            countryName: 'Netherlands',
+            city: 'Amsterdam',
+            quality: 0.99,
+          ),
         ],
       ),
       LocationBucket(
@@ -556,7 +610,13 @@ void main() {
         city: 'Tokyo',
         tier: LocationTier.tier1,
         nodes: [
-          node('jp-tyo-1', countryCode: 'JP', countryName: 'Japan', city: 'Tokyo', quality: 0.60),
+          node(
+            'jp-tyo-1',
+            countryCode: 'JP',
+            countryName: 'Japan',
+            city: 'Tokyo',
+            quality: 0.60,
+          ),
         ],
       ),
       LocationBucket(
@@ -565,7 +625,13 @@ void main() {
         city: 'New York',
         tier: LocationTier.tier1,
         nodes: [
-          node('us-nyc-1', countryCode: 'US', countryName: 'United States', city: 'New York', quality: 0.89),
+          node(
+            'us-nyc-1',
+            countryCode: 'US',
+            countryName: 'United States',
+            city: 'New York',
+            quality: 0.89,
+          ),
         ],
       ),
     ];
@@ -601,7 +667,10 @@ void main() {
       },
     );
 
-    final diversified = controller.connectionPool(limit: 8).map((item) => item.id).toList();
+    final diversified = controller
+        .connectionPool(limit: 8)
+        .map((item) => item.id)
+        .toList();
     expect(diversified, [
       'fr-paris-1',
       'fr-paris-2',
@@ -613,7 +682,10 @@ void main() {
       'fr-paris-3',
     ]);
 
-    final withTail = controller.connectionPool(limit: 12).map((item) => item.id).toList();
+    final withTail = controller
+        .connectionPool(limit: 12)
+        .map((item) => item.id)
+        .toList();
     expect(withTail.length, 10);
     expect(withTail.last, 'nl-ams-q');
   });
@@ -829,11 +901,7 @@ void main() {
   ) async {
     await pump(
       tester,
-      HomeScreen(
-        active: true,
-        onOpenLocations: () {},
-        onOpenCustomize: (_) {},
-      ),
+      HomeScreen(active: true, onOpenLocations: () {}, onOpenCustomize: (_) {}),
       size: sizes.first,
       light: false,
       dari: true,
@@ -844,11 +912,7 @@ void main() {
     );
     await pump(
       tester,
-      HomeScreen(
-        active: true,
-        onOpenLocations: () {},
-        onOpenCustomize: (_) {},
-      ),
+      HomeScreen(active: true, onOpenLocations: () {}, onOpenCustomize: (_) {}),
       size: sizes.first,
       light: false,
     );
@@ -878,7 +942,8 @@ void main() {
     final line = AppLocale.isolateTelemetry('قزاقستان · آلماتی · 22 ms');
     expect(line.contains('\u206622 ms\u2069'), isTrue);
     expect(
-      AppLocale.isolateTelemetry('104.28.1.1').contains('\u2066104.28.1.1\u2069'),
+      AppLocale.isolateTelemetry('104.28.1.1')
+          .contains('\u2066104.28.1.1\u2069'),
       isTrue,
     );
     expect(
@@ -915,6 +980,180 @@ void main() {
     );
     expect(rankLocations(locations, 'par').first.city, 'Paris');
   });
+
+  Future<void> pumpShell(
+    WidgetTester tester, {
+    required Size size,
+    double topInset = 24,
+    double bottomInset = 0,
+    double textScale = 1.0,
+    bool light = false,
+  }) async {
+    AppLocale.set('en');
+    AppColors.setLight(light);
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = Size(size.width * 3, size.height * 3);
+    addTearDown(tester.view.reset);
+    final prefs = PreferencesController(
+      preferences(mode: 'fastest'),
+      defaultManifestUrl: '',
+    );
+    final lifecycle = AppLifecycleManager();
+    addTearDown(lifecycle.dispose);
+    final directory = DirectoryController(preferences: prefs);
+    final tunnel = FakeTunnel();
+    final dns = DnsShieldController();
+    final fastest = FastestController(
+      directory: directory,
+      preferences: prefs,
+      tunnel: tunnel,
+      dns: dns,
+    );
+    final gate = UpdateGateController(
+      store: SecureUpdateStore(),
+      client: IoUpdateHttpClient(),
+      enabled: false,
+    );
+    addTearDown(gate.dispose);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<PreferencesController>.value(value: prefs),
+          ChangeNotifierProvider<DirectoryController>.value(value: directory),
+          ChangeNotifierProvider<TunnelController>.value(value: tunnel),
+          ChangeNotifierProvider<PrivateVaultController>.value(
+            value: PrivateVaultController(),
+          ),
+          ChangeNotifierProvider<DnsShieldController>.value(value: dns),
+          ChangeNotifierProvider<FastestController>.value(value: fastest),
+          ChangeNotifierProvider<ThemeController>.value(
+            value: ThemeController(),
+          ),
+          ChangeNotifierProvider<AppLifecycleManager>.value(value: lifecycle),
+          ChangeNotifierProvider<WindowsController>.value(
+            value: WindowsController(),
+          ),
+          ChangeNotifierProvider<FirewallController>.value(
+            value: FirewallController(),
+          ),
+          ChangeNotifierProvider<UpdateGateController>.value(value: gate),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          supportedLocales: const [
+            Locale('en'),
+            Locale('fa', 'AF'),
+            Locale('fa'),
+          ],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          builder: (context, child) {
+            final mq = MediaQuery.of(context);
+            final insets = EdgeInsets.only(top: topInset, bottom: bottomInset);
+            return MediaQuery(
+              data: mq.copyWith(
+                padding: insets,
+                viewPadding: insets,
+                textScaler: TextScaler.linear(textScale),
+              ),
+              child: child!,
+            );
+          },
+          home: const AppShell(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  const shellCases = <(String, Size, double, double, double)>[
+    ('Galaxy A12 3-button nav', Size(360, 800), 24, 48, 1.0),
+    ('compact 320x568 3-button nav', Size(320, 568), 24, 48, 1.0),
+    ('short 360x640 3-button nav', Size(360, 640), 24, 48, 1.0),
+    ('landscape 640x360', Size(640, 360), 24, 0, 1.0),
+    ('small 320x480 3-button nav', Size(320, 480), 24, 48, 1.0),
+    ('short 360x640 large text', Size(360, 640), 24, 48, 1.3),
+    ('Galaxy A12 large text', Size(360, 800), 24, 48, 1.3),
+  ];
+
+  for (final item in shellCases) {
+    testWidgets('bottom dock never overlaps content — ${item.$1}', (
+      tester,
+    ) async {
+      final size = item.$2;
+      final bottomInset = item.$4;
+      await pumpShell(
+        tester,
+        size: size,
+        topInset: item.$3,
+        bottomInset: bottomInset,
+        textScale: item.$5,
+      );
+      expect(tester.takeException(), isNull);
+      final dockFinder = find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_FloatingDock',
+      );
+      expect(dockFinder, findsOneWidget);
+      final dock = tester.getRect(dockFinder);
+      expect(
+        dock.bottom,
+        lessThanOrEqualTo(size.height - bottomInset + 0.5),
+        reason: 'dock must stay above the system navigation bar',
+      );
+
+      final gaming = find.text('Gaming');
+      expect(gaming, findsWidgets);
+      await tester.ensureVisible(gaming.last);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final card = tester.getRect(
+        find.ancestor(of: gaming.last, matching: find.byType(InkWell)).first,
+      );
+      expect(
+        card.bottom,
+        lessThanOrEqualTo(dock.top + 0.5),
+        reason: 'Home quick actions must never sit under the dock',
+      );
+      expect(card.top, greaterThanOrEqualTo(0));
+
+      for (final tab in const ['Locations', 'Customize', 'Settings']) {
+        final dockLabel = find.descendant(
+          of: dockFinder,
+          matching: find.text(tab),
+        );
+        expect(dockLabel, findsOneWidget);
+        await tester.tap(dockLabel);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.takeException(), isNull, reason: '$tab layout failed');
+        for (final element in find.byType(Scrollable).evaluate()) {
+          final rect = tester.getRect(
+            find.byElementPredicate((e) => e == element),
+          );
+          expect(
+            rect.bottom,
+            lessThanOrEqualTo(dock.top + 0.5),
+            reason: '$tab scrollable must end above the dock',
+          );
+        }
+        final scrollables = find.byType(Scrollable);
+        if (scrollables.evaluate().isNotEmpty) {
+          await tester.drag(scrollables.first, const Offset(0, -1200));
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(tester.takeException(), isNull);
+        }
+      }
+
+      await tester.tap(
+        find.descendant(of: dockFinder, matching: find.text('Home')),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 EndpointNode makeNode(String id) => EndpointNode(
