@@ -42,6 +42,15 @@ timeout_secs = 60
 include_protocols = ["vless_reality"]
 
 [[source]]
+id = "radikal-all-stealth"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/all/configs.txt"
+enabled = true
+max_bytes = 16777216
+timeout_secs = 90
+include_protocols = ["vless_reality", "hysteria2", "tuic", "trojan"]
+
+[[source]]
 id = "sansorchi"
 kind = "base64"
 url = "https://raw.githubusercontent.com/MrPooyaX/SansorchiFucker/main/data.txt"
@@ -59,27 +68,27 @@ timeout_secs = 60
 [[source]]
 id = "mhdi-taheri-mix"
 kind = "base64"
-url = "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/mix_base64.txt"
+url = "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/mixbase64"
 enabled = true
 max_bytes = 8388608
 timeout_secs = 60
 
 [[source]]
-id = "yebekhe-mix"
+id = "mgh-filtered-vless"
 kind = "base64"
-url = "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/mix"
+url = "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/vless.txt"
 enabled = true
 max_bytes = 8388608
 timeout_secs = 60
 
 [[source]]
-id = "yebekhe-mix-stealth"
+id = "mgh-filtered-hysteria2"
 kind = "base64"
-url = "https://raw.githubusercontent.com/yebekhe/TelegramV2rayCollector/main/sub/mix"
+url = "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/hysteria2.txt"
 enabled = true
 max_bytes = 8388608
 timeout_secs = 60
-include_protocols = ["vless_reality", "hysteria2", "tuic"]
+include_protocols = ["hysteria2"]
 
 # --- Priority Tier B and mixed aggregators (valid TLS + verified backups) ---
 
@@ -197,29 +206,39 @@ max_bytes = 8388608
 timeout_secs = 60
 
 [[source]]
-id = "epodonios-all"
+id = "mgh-filtered-trojan"
 kind = "base64"
-url = "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt"
+url = "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/trojan.txt"
 enabled = true
 max_bytes = 8388608
-timeout_secs = 90
+timeout_secs = 60
+include_protocols = ["trojan"]
 
 [[source]]
-id = "epodonios-stealth"
-kind = "base64"
-url = "https://raw.githubusercontent.com/Epodonios/v2ray-configs/main/All_Configs_Sub.txt"
+id = "avia-verified-ru"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_configs.txt"
 enabled = true
 max_bytes = 8388608
-timeout_secs = 90
-include_protocols = ["vless_reality", "hysteria2", "tuic"]
+timeout_secs = 60
+include_protocols = ["vless_reality", "hysteria2", "tuic", "trojan"]
 
 [[source]]
-id = "barry-far-all"
-kind = "base64"
-url = "https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/All_Configs_Sub.txt"
+id = "radikal-shadowsocks"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/protocols/shadowsocks.txt"
 enabled = true
 max_bytes = 8388608
-timeout_secs = 90
+timeout_secs = 60
+include_protocols = ["shadowsocks"]
+
+[[source]]
+id = "avia-ru-direct"
+kind = "uri_list"
+url = "https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/ru_configs.txt"
+enabled = true
+max_bytes = 8388608
+timeout_secs = 60
 
 [[source]]
 id = "freefq-v2"

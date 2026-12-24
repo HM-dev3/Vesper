@@ -390,66 +390,38 @@ class AppLocalizationsFa extends AppLocalizations {
       'محدودکردن برنامه‌ها در وای‌فای یا داده موبایل';
 
   @override
-  String get stealthBypassTitle => 'عبور مخفیانه';
-
-  @override
-  String get stealthAuto => 'خودکار';
-
-  @override
-  String get stealthMode => 'مخفی';
-
-  @override
-  String get stealthArmed => 'مخفی · مسلح';
-
-  @override
-  String get stealthRussiaIran => 'مخفی · روسیه و ایران';
-
-  @override
-  String get stealthAutoHint =>
-      'اگر نخستین دست‌دادن ناموفق شود یا متوقف شود، عبور مخفیانه به‌طور خودکار فعال می‌شود.';
-
-  @override
-  String get stealthModeHint =>
-      'عبور از DPI برای روسیه و ایران · ترجیح VLESS Reality، Hysteria2، TUIC و SS-2022 با تکه‌تکه‌سازی TLS.';
-
-  @override
-  String get regionalBypassTitle => 'عبور مستقیم منطقه‌ای';
-
-  @override
-  String get regionalOff => 'خاموش';
-
-  @override
-  String get regionalRussia => 'روسیه';
-
-  @override
-  String get regionalIran => 'ایران';
-
-  @override
-  String get regionalLan => 'شبکه محلی';
-
-  @override
-  String get regionalOffHint =>
-      'مسیر کامل · همه سایت‌ها از تونل رمزگذاری‌شده عبور می‌کنند.';
-
-  @override
-  String get regionalRuHint =>
-      'مستقیم روسیه · دامنه‌های .ru، .рф و بانک‌ها و سایت‌های دولتی روسیه مستقیم می‌مانند. شبکه محلی و خصوصی همیشه مستقیم است.';
-
-  @override
-  String get regionalIrHint =>
-      'مستقیم ایران · دامنه‌های .ir و بانک‌ها و سرویس‌های داخلی ایران مستقیم می‌مانند. شبکه محلی و خصوصی همیشه مستقیم است.';
-
-  @override
-  String get regionalLanHint =>
-      'شبکه محلی و خصوصی · فقط شبکه‌های محلی و خصوصی مستقیم می‌مانند.';
-
-  @override
   String get shortcutFirewall => 'فایروال';
 
   @override
   String firewallRestrictedCount(String count) {
     return 'فایروال برنامه‌ها · $count برنامه محدود شد';
   }
+
+  @override
+  String get diagnose => 'عیب‌یابی اتصال';
+
+  @override
+  String get connectionTestSection => 'تست اتصال';
+
+  @override
+  String get runConnectionTestCopyReport => 'اجرای تست اتصال و کاپی گزارش';
+
+  @override
+  String get copyDiagnosticReport => 'کاپی گزارش';
+
+  @override
+  String get copiedDiagnosticReport => 'کاپی شد';
+
+  @override
+  String get runDiagnosticAgain => 'اجرای دوباره';
+
+  @override
+  String get diagnosticRunningHint =>
+      'تست زندهٔ ۱۰ ثانیه‌ای اتصال در حال اجرا…';
+
+  @override
+  String get diagnosticFailedHint =>
+      'تست اتصال ناکام شد · شبکه را بررسی کنید و دوباره امتحان کنید.';
 }
 
 /// The translations for Persian, as used in Afghanistan (`fa_AF`).
@@ -837,64 +809,36 @@ class AppLocalizationsFaAf extends AppLocalizationsFa {
       'محدودکردن برنامه‌ها در وای‌فای یا داده موبایل';
 
   @override
-  String get stealthBypassTitle => 'عبور مخفیانه';
-
-  @override
-  String get stealthAuto => 'خودکار';
-
-  @override
-  String get stealthMode => 'مخفی';
-
-  @override
-  String get stealthArmed => 'مخفی · مسلح';
-
-  @override
-  String get stealthRussiaIran => 'مخفی · روسیه و ایران';
-
-  @override
-  String get stealthAutoHint =>
-      'اگر نخستین دست‌دادن ناموفق شود یا متوقف شود، عبور مخفیانه به‌طور خودکار فعال می‌شود.';
-
-  @override
-  String get stealthModeHint =>
-      'عبور از DPI برای روسیه و ایران · ترجیح VLESS Reality، Hysteria2، TUIC و SS-2022 با تکه‌تکه‌سازی TLS.';
-
-  @override
-  String get regionalBypassTitle => 'عبور مستقیم منطقه‌ای';
-
-  @override
-  String get regionalOff => 'خاموش';
-
-  @override
-  String get regionalRussia => 'روسیه';
-
-  @override
-  String get regionalIran => 'ایران';
-
-  @override
-  String get regionalLan => 'شبکه محلی';
-
-  @override
-  String get regionalOffHint =>
-      'مسیر کامل · همه سایت‌ها از تونل رمزگذاری‌شده عبور می‌کنند.';
-
-  @override
-  String get regionalRuHint =>
-      'مستقیم روسیه · دامنه‌های .ru، .рф و بانک‌ها و سایت‌های دولتی روسیه مستقیم می‌مانند. شبکه محلی و خصوصی همیشه مستقیم است.';
-
-  @override
-  String get regionalIrHint =>
-      'مستقیم ایران · دامنه‌های .ir و بانک‌ها و سرویس‌های داخلی ایران مستقیم می‌مانند. شبکه محلی و خصوصی همیشه مستقیم است.';
-
-  @override
-  String get regionalLanHint =>
-      'شبکه محلی و خصوصی · فقط شبکه‌های محلی و خصوصی مستقیم می‌مانند.';
-
-  @override
   String get shortcutFirewall => 'فایروال';
 
   @override
   String firewallRestrictedCount(String count) {
     return 'فایروال برنامه‌ها · $count برنامه محدود شد';
   }
+
+  @override
+  String get diagnose => 'عیب‌یابی اتصال';
+
+  @override
+  String get connectionTestSection => 'تست اتصال';
+
+  @override
+  String get runConnectionTestCopyReport => 'اجرای تست اتصال و کاپی گزارش';
+
+  @override
+  String get copyDiagnosticReport => 'کاپی گزارش';
+
+  @override
+  String get copiedDiagnosticReport => 'کاپی شد';
+
+  @override
+  String get runDiagnosticAgain => 'اجرای دوباره';
+
+  @override
+  String get diagnosticRunningHint =>
+      'تست زندهٔ ۱۰ ثانیه‌ای اتصال در حال اجرا…';
+
+  @override
+  String get diagnosticFailedHint =>
+      'تست اتصال ناکام شد · شبکه را بررسی کنید و دوباره امتحان کنید.';
 }

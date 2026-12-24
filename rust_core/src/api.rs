@@ -282,7 +282,32 @@ pub async fn warp_ensure_device() -> Result<WarpStatus> {
 }
 
 pub async fn tunnel_connect(options: TunnelConnectOptions) -> TunnelStatus {
-    supervisor::connect(&options.mode, &options.transport, options.nodes).await
+    supervisor::connect_with_fingerprint(
+        &options.mode,
+        &options.transport,
+        options.nodes,
+        Some(&options.network_fingerprint),
+    )
+    .await
+}
+
+pub fn record_network_winner(
+    fingerprint: String,
+    winning_class: String,
+    node_ids: Vec<String>,
+) -> Result<()> {
+    let fp = fingerprint.trim();
+    let class = winning_class.trim();
+    if fp.is_empty() || class.is_empty() {
+        return Ok(());
+    }
+    let store = runtime::store()?;
+    store.save_network_profile(&crate::store::NetworkProfile {
+        fingerprint: fp.to_string(),
+        winning_class: class.to_string(),
+        node_ids,
+        updated_at: crate::unix_now(),
+    })
 }
 
 pub async fn tunnel_disconnect() -> Result<TunnelStatus> {
@@ -544,4 +569,41 @@ pub fn windows_dns_clear_runtime_overrides() -> Result<()> {
 
 pub fn windows_recovery_report() -> crate::models::WindowsRecoveryStatus {
     crate::platform_api::recovery_report()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn diagnostic_prepare(
+    nodes: Vec<EndpointNode>,
+    app_version: String,
+    os_label: String,
+    transport_label: String,
+    loaded_nodes: u32,
+    loaded_stealth: u32,
+    loaded_source: String,
+    stealth_mode: String,
+    regional_bypass: String,
+) -> String {
+    crate::diagnostics::diagnostic_prepare_json(
+        nodes,
+        app_version,
+        os_label,
+        transport_label,
+        loaded_nodes,
+        loaded_stealth,
+        loaded_source,
+        stealth_mode,
+        regional_bypass,
+    )
+    .await
+}
+
+pub async fn diagnostic_desktop_protocols(
+    plan_config_json: String,
+    targets_json: String,
+) -> String {
+    crate::diagnostics::desktop_protocols_json(plan_config_json, targets_json).await
+}
+
+pub fn diagnostic_format_report(prep_json: String, results_envelope_json: String) -> String {
+    crate::diagnostics::format_report_json(&prep_json, &results_envelope_json)
 }

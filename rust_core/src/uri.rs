@@ -258,6 +258,7 @@ impl Parts {
         match self.get("type").map(str::to_ascii_lowercase).as_deref() {
             Some("ws") => Some("ws".into()),
             Some("grpc") => Some("grpc".into()),
+            Some("httpupgrade") => Some("httpupgrade".into()),
             Some("http") | Some("h2") => Some("http".into()),
             _ => None,
         }
@@ -268,7 +269,8 @@ impl Parts {
         config.path = self.get("path").map(str::to_string);
         config.host_header = self.get("host").map(str::to_string);
         config.service_name = self.get("servicename").map(str::to_string);
-        if config.network.as_deref() == Some("ws") && config.path.is_none() {
+        if matches!(config.network.as_deref(), Some("ws" | "httpupgrade")) && config.path.is_none()
+        {
             config.path = Some("/".into());
         }
     }
@@ -514,6 +516,12 @@ pub fn parse_wireguard_config(text: &str) -> Result<ParsedNode, UriError> {
 
 fn parse_vless(body: &str, source_id: &str, source_rank: usize) -> Result<ParsedNode, UriError> {
     let parts = split_parts(body)?;
+    if matches!(
+        parts.get("type").map(str::to_ascii_lowercase).as_deref(),
+        Some("xhttp" | "splithttp" | "quic")
+    ) {
+        return Err(UriError::Unsupported);
+    }
     let (userinfo, hostport) = split_userinfo(&parts.authority);
     let uuid = userinfo
         .filter(|value| !value.is_empty())
@@ -655,6 +663,12 @@ fn parse_tuic(body: &str, source_id: &str, source_rank: usize) -> Result<ParsedN
 
 fn parse_trojan(body: &str, source_id: &str, source_rank: usize) -> Result<ParsedNode, UriError> {
     let parts = split_parts(body)?;
+    if matches!(
+        parts.get("type").map(str::to_ascii_lowercase).as_deref(),
+        Some("xhttp" | "splithttp" | "quic")
+    ) {
+        return Err(UriError::Unsupported);
+    }
     let (userinfo, hostport) = split_userinfo(&parts.authority);
     let password = userinfo
         .filter(|value| !value.is_empty())
@@ -985,5 +999,13 @@ AllowedIPs = 0.0.0.0/0,::/0
         assert_eq!(batch.nodes.len(), 2);
         assert_eq!(batch.nodes[0].protocol, ProtocolKind::Trojan);
         assert_eq!(batch.nodes[1].protocol, ProtocolKind::Wireguard);
+    }
+    #[test]
+    fn httpupgrade_transport_parses_and_xhttp_is_unsupported() {
+        let ok = parse_uri("vless://00000000-0000-0000-0000-000000000001@example.com:443?security=tls&type=httpupgrade&path=/up&host=cdn.example.com#test").unwrap();
+        assert_eq!(ok.config.network.as_deref(), Some("httpupgrade"));
+        assert_eq!(ok.config.path.as_deref(), Some("/up"));
+        let xhttp = parse_uri("vless://00000000-0000-0000-0000-000000000001@example.com:443?security=reality&type=xhttp&pbk=abc#test");
+        assert!(matches!(xhttp, Err(UriError::Unsupported)));
     }
 }

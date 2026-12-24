@@ -67,6 +67,7 @@ pub async fn update_filter(
             .flatten();
         (base_meta, tif_meta)
     };
+    crate::upstream::install_crypto();
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(90))
         .user_agent("Vsp-DNS-Shield/0.1")

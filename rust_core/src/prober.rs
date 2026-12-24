@@ -113,7 +113,8 @@ impl ServerCertVerifier for NoCertificateVerification {
 }
 
 fn tls_config(quic: bool) -> Result<ClientConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    crate::crypto::ensure_provider();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = Arc::new(NoCertificateVerification(provider.clone()));
     let mut config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
@@ -314,6 +315,9 @@ mod tests {
             exit_ip: "203.0.113.1".into(),
             verified_at: 0,
             config,
+            transport: String::new(),
+            asn_group: String::new(),
+            tspu_throttled_asn: false,
         }
     }
 

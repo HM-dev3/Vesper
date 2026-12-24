@@ -9,6 +9,7 @@ pub enum TunnelMode {
     Warp,
     Global,
     DoubleHop,
+    Fastest,
 }
 
 impl TunnelMode {
@@ -17,6 +18,7 @@ impl TunnelMode {
             "warp_fast_shield" => Some(Self::Warp),
             "global_location" => Some(Self::Global),
             "double_hop" => Some(Self::DoubleHop),
+            "fastest" => Some(Self::Fastest),
             _ => None,
         }
     }
@@ -26,6 +28,7 @@ impl TunnelMode {
             Self::Warp => "warp_fast_shield",
             Self::Global => "global_location",
             Self::DoubleHop => "double_hop",
+            Self::Fastest => "fastest",
         }
     }
 
@@ -34,6 +37,7 @@ impl TunnelMode {
             Self::Warp => "WARP Fast Shield",
             Self::Global => "Global Location",
             Self::DoubleHop => "Double-Hop: WARP + Location",
+            Self::Fastest => "Adaptive Fastest",
         }
     }
 
@@ -75,6 +79,7 @@ pub enum InboundProfile {
 pub enum RegionalBypass {
     #[default]
     Off,
+    Auto,
     Russia,
     Iran,
     Lan,
@@ -84,16 +89,27 @@ impl RegionalBypass {
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "" | "off" => Some(Self::Off),
-            "ru" | "russia" | "ru_direct" => Some(Self::Russia),
-            "ir" | "iran" | "ir_direct" => Some(Self::Iran),
-            "lan" | "local" | "local_lan" => Some(Self::Lan),
+            "auto" | "ru" | "russia" | "ru_direct" | "ir" | "iran" | "ir_direct" | "lan"
+            | "local" | "local_lan" => Some(Self::Auto),
             _ => None,
+        }
+    }
+
+    pub fn resolve(self) -> Self {
+        match self {
+            Self::Auto => match crate::local_hint::detect_domestic_country() {
+                Some("ru") => Self::Russia,
+                Some("ir") => Self::Iran,
+                _ => Self::Off,
+            },
+            other => other,
         }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Off => "off",
+            Self::Auto => "auto",
             Self::Russia => "ru",
             Self::Iran => "ir",
             Self::Lan => "lan",
@@ -104,7 +120,7 @@ impl RegionalBypass {
         match self {
             Self::Russia => Some("vsp-direct-ru"),
             Self::Iran => Some("vsp-direct-ir"),
-            Self::Off | Self::Lan => None,
+            Self::Off | Self::Auto | Self::Lan => None,
         }
     }
 
@@ -112,7 +128,7 @@ impl RegionalBypass {
         match self {
             Self::Russia => Some("direct-ru.srs"),
             Self::Iran => Some("direct-ir.srs"),
-            Self::Off | Self::Lan => None,
+            Self::Off | Self::Auto | Self::Lan => None,
         }
     }
 
@@ -120,7 +136,7 @@ impl RegionalBypass {
         match self {
             Self::Russia => Some("77.88.8.8"),
             Self::Iran => Some("178.22.122.100"),
-            Self::Off | Self::Lan => None,
+            Self::Off | Self::Auto | Self::Lan => None,
         }
     }
 }
@@ -161,6 +177,7 @@ pub struct BuiltConfig {
     pub route_tag: String,
     pub protocol_label: String,
     pub used_warp: bool,
+    pub heal_ports: Vec<(String, u16)>,
 }
 
 pub fn build(spec: &BuildSpec) -> Result<BuiltConfig, ConfigError> {
@@ -198,7 +215,7 @@ pub fn build(spec: &BuildSpec) -> Result<BuiltConfig, ConfigError> {
                 global_detour,
                 spec.masque_capable,
                 "proxy",
-                spec.stealth,
+                spec.stealth && crate::diversity::race_class(node) == 4,
             )?;
             outbounds.append(&mut compiled.outbounds);
             endpoints.append(&mut compiled.endpoints);
@@ -218,13 +235,18 @@ pub fn build(spec: &BuildSpec) -> Result<BuiltConfig, ConfigError> {
                 Some("warp".into()),
                 spec.masque_capable,
                 "proxy",
-                spec.stealth,
+                spec.stealth && crate::diversity::race_class(node) == 4,
             )?;
             outbounds.append(&mut compiled.outbounds);
             endpoints.append(&mut compiled.endpoints);
             used_warp = true;
             protocol_tag = "DOUBLE-HOP".into();
             route_tag = "proxy".to_string();
+        }
+        TunnelMode::Fastest => {
+            return Err(ConfigError::Invalid(
+                "Adaptive Fastest requires a multi-class node group".into(),
+            ));
         }
     }
     finish(
@@ -240,27 +262,33 @@ pub fn build(spec: &BuildSpec) -> Result<BuiltConfig, ConfigError> {
 
 pub fn build_group(spec: &BuildSpec, nodes: &[EndpointNode]) -> Result<BuiltConfig, ConfigError> {
     validate(spec)?;
-    if spec.mode != TunnelMode::Global {
+    if !matches!(spec.mode, TunnelMode::Global | TunnelMode::Fastest) {
         return Err(ConfigError::Invalid(
-            "outbound groups are only compiled for Global Location mode".into(),
+            "outbound groups are only compiled for Global Location or Adaptive Fastest mode".into(),
         ));
     }
     let inbounds = inbounds_for(spec);
     let mut outbounds = Vec::<Value>::new();
+    let mut endpoints = Vec::<Value>::new();
     let mut group_tags = Vec::<String>::new();
-    for (index, node) in nodes.iter().enumerate() {
+    for node in nodes {
+        if node.config.insecure == Some(true) {
+            continue;
+        }
         if matches!(
             node.protocol,
             ProtocolKind::Wireguard | ProtocolKind::OpenvpnVpngate | ProtocolKind::Masque
         ) {
             continue;
         }
-        let tag = format!("node-{index}");
-        let mut compiled = compile_node(node, None, spec.masque_capable, &tag, spec.stealth)?;
+        let tag = format!("node-{}", group_tags.len());
+        let record_fragment = crate::diversity::race_class(node) == 4;
+        let mut compiled = compile_node(node, None, spec.masque_capable, &tag, record_fragment)?;
         if compiled.outbounds.is_empty() {
             continue;
         }
         outbounds.append(&mut compiled.outbounds);
+        endpoints.append(&mut compiled.endpoints);
         group_tags.push(tag);
     }
     if group_tags.is_empty() {
@@ -268,22 +296,88 @@ pub fn build_group(spec: &BuildSpec, nodes: &[EndpointNode]) -> Result<BuiltConf
             "no outbound-capable nodes were available for the group".into(),
         ));
     }
+    let warp_present = if let Some((device, endpoint)) = &spec.warp {
+        endpoints.push(warp_endpoint_with_tag(device, endpoint, None, "race-warp")?);
+        true
+    } else {
+        false
+    };
     let mut selector = Map::new();
     selector.insert("type".into(), json!("selector"));
-    selector.insert("tag".into(), json!("proxy"));
-    selector.insert("outbounds".into(), json!(group_tags.clone()));
+    selector.insert("tag".into(), json!("active"));
+    let mut selector_outbounds = Vec::<Value>::new();
+    if warp_present {
+        selector_outbounds.push(Value::String("race-warp".into()));
+    }
+    selector_outbounds.extend(group_tags.iter().cloned().map(Value::String));
+    selector.insert("outbounds".into(), Value::Array(selector_outbounds));
     selector.insert("default".into(), json!(group_tags[0]));
     selector.insert("interrupt_exist_connections".into(), json!(true));
     outbounds.push(Value::Object(selector));
-    finish(
+    let mut built = finish(
         spec,
         inbounds,
         outbounds,
-        Vec::new(),
-        false,
+        endpoints,
+        warp_present,
         "MULTI".into(),
-        "proxy".to_string(),
-    )
+        "active".to_string(),
+    )?;
+    let mut listeners = Vec::new();
+    let mut heal_inbounds = Vec::new();
+    let mut heal_rules = Vec::new();
+    let mut heal_ports = Vec::new();
+    let mut probe_targets: Vec<(String, String, String)> = Vec::new();
+    for (slot, tag) in group_tags.iter().enumerate() {
+        probe_targets.push((format!("heal-in-{slot}"), tag.clone(), tag.clone()));
+    }
+    if warp_present {
+        probe_targets.push((
+            "heal-in-warp".into(),
+            "race-warp".into(),
+            "race-warp".into(),
+        ));
+    }
+    for (inbound_tag, outbound_tag, port_key) in probe_targets {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")
+            .map_err(|e| ConfigError::Invalid(format!("probe inbound port bind failed: {e}")))?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| ConfigError::Invalid(format!("probe inbound local_addr failed: {e}")))?
+            .port();
+        if port == 0 || port == spec.mixed_port || port == spec.clash_port {
+            continue;
+        }
+        listeners.push(listener);
+        heal_inbounds.push(json!({
+            "type": "mixed",
+            "tag": inbound_tag,
+            "listen": "127.0.0.1",
+            "listen_port": port
+        }));
+        heal_rules.push(json!({
+            "inbound": [inbound_tag],
+            "action": "route",
+            "outbound": outbound_tag
+        }));
+        heal_ports.push((port_key, port));
+    }
+    drop(listeners);
+    if let Some(arr) = built.json.get_mut("inbounds").and_then(Value::as_array_mut) {
+        arr.extend(heal_inbounds);
+    }
+    if let Some(route) = built.json.get_mut("route").and_then(Value::as_object_mut) {
+        let rules = route
+            .entry("rules".to_string())
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(rules) = rules.as_array_mut() {
+            for (idx, rule) in heal_rules.into_iter().enumerate() {
+                rules.insert(idx, rule);
+            }
+        }
+    }
+    built.heal_ports = heal_ports;
+    Ok(built)
 }
 
 fn validate(spec: &BuildSpec) -> Result<(), ConfigError> {
@@ -320,6 +414,8 @@ fn inbounds_for(spec: &BuildSpec) -> Vec<Value> {
             .map(u64::from)
             .unwrap_or(if android || spec.mode.uses_warp() {
                 1280
+            } else if cfg!(windows) && spec.profile == InboundProfile::Desktop {
+                1400
             } else {
                 1420
             });
@@ -393,13 +489,6 @@ fn finish(
             "action": "reject"
         }));
     }
-    if spec.stealth {
-        rules.push(json!({
-            "action": "route-options",
-            "tls_fragment": true,
-            "tls_fragment_fallback_delay": "500ms"
-        }));
-    }
     if spec.transport == TransportMode::Tun {
         rules.push(json!({
             "action": "sniff",
@@ -467,6 +556,13 @@ fn finish(
             "outbound": "direct"
         }));
     }
+    if spec.regional_bypass == RegionalBypass::Russia {
+        rules.push(json!({
+            "domain_suffix": ["ru", "su", "xn--p1ai"],
+            "action": "route",
+            "outbound": "direct"
+        }));
+    }
     if adblock.is_some() {
         rules.push(json!({ "rule_set": ["vsp-adblock"], "action": "reject" }));
     }
@@ -514,12 +610,11 @@ fn finish(
         dns_config(
             &route_tag,
             adblock.is_some(),
-            spec.profile == InboundProfile::Android,
             &blocked_packages,
             &blocked_processes,
-            regional
-                .zip(spec.regional_bypass.direct_dns_server())
-                .map(|((tag, _), dns)| (tag, dns)),
+            spec.regional_bypass
+                .direct_dns_server()
+                .map(|dns| (spec.regional_bypass.rule_set_tag(), dns)),
         ),
     );
     root.insert("inbounds".into(), json!(inbounds));
@@ -551,6 +646,7 @@ fn finish(
         route_tag,
         protocol_label: protocol_tag,
         used_warp,
+        heal_ports: Vec::new(),
     })
 }
 
@@ -581,19 +677,14 @@ fn dedupe(values: &mut Vec<String>) {
 fn dns_config(
     route_tag: &str,
     adblock: bool,
-    direct_bootstrap: bool,
     blocked_packages: &[String],
     blocked_processes: &[String],
-    regional: Option<(&str, &str)>,
+    regional: Option<(Option<&str>, &str)>,
 ) -> Value {
-    let mut bootstrap = json!({
-        "type": "udp",
-        "tag": "bootstrap",
-        "server": "1.1.1.1"
+    let bootstrap = json!({
+        "type": "local",
+        "tag": "bootstrap"
     });
-    if direct_bootstrap {
-        bootstrap["detour"] = json!("direct");
-    }
     let mut servers = vec![
         json!({
             "type": "https",
@@ -645,12 +736,22 @@ fn dns_config(
             "server": server,
             "detour": "direct"
         }));
-        dns_rules.push(json!({
-            "rule_set": [tag],
-            "action": "route",
-            "server": "direct-regional",
-            "strategy": "ipv4_only"
-        }));
+        if let Some(tag) = tag {
+            dns_rules.push(json!({
+                "rule_set": [tag],
+                "action": "route",
+                "server": "direct-regional",
+                "strategy": "ipv4_only"
+            }));
+        }
+        if server == "77.88.8.8" {
+            dns_rules.push(json!({
+                "domain_suffix": ["ru", "su", "xn--p1ai"],
+                "action": "route",
+                "server": "direct-regional",
+                "strategy": "ipv4_only"
+            }));
+        }
     }
     servers.push(bootstrap);
     let mut dns = json!({
@@ -670,6 +771,15 @@ fn warp_endpoint(
     endpoint: &WarpEndpoint,
     detour: Option<String>,
 ) -> Result<Value, ConfigError> {
+    warp_endpoint_with_tag(device, endpoint, detour, "warp")
+}
+
+fn warp_endpoint_with_tag(
+    device: &WarpDevice,
+    endpoint: &WarpEndpoint,
+    detour: Option<String>,
+    tag: &str,
+) -> Result<Value, ConfigError> {
     if device.private_key.is_empty()
         || device.assigned_ipv4.is_empty()
         || device.assigned_ipv6.is_empty()
@@ -680,7 +790,7 @@ fn warp_endpoint(
     }
     let mut value = json!({
         "type": "wireguard",
-        "tag": "warp",
+        "tag": tag,
         "system": false,
         "mtu": 1280,
         "workers": 0,
@@ -717,7 +827,7 @@ fn compile_node(
     detour: Option<String>,
     masque_capable: bool,
     tag: &str,
-    stealth: bool,
+    record_fragment: bool,
 ) -> Result<CompiledNode, ConfigError> {
     if node.config.insecure == Some(true) {
         return Err(ConfigError::Invalid(
@@ -745,7 +855,7 @@ fn compile_node(
             })
         }
         _ => Ok(CompiledNode {
-            outbounds: vec![outbound_node(node, detour, tag, stealth)?],
+            outbounds: vec![outbound_node(node, detour, tag, record_fragment)?],
             endpoints: vec![],
         }),
     }
@@ -765,10 +875,10 @@ fn outbound_node(
     node: &EndpointNode,
     detour: Option<String>,
     tag: &str,
-    stealth: bool,
+    record_fragment: bool,
 ) -> Result<Value, ConfigError> {
     let config = &node.config;
-    let fragment = stealth
+    let fragment = record_fragment
         && matches!(
             node.protocol,
             ProtocolKind::VlessReality | ProtocolKind::Trojan
@@ -927,6 +1037,21 @@ fn outbound_node(
     }
     add_dial_options(&mut proxy, detour, tag);
     Ok(Value::Object(proxy))
+}
+
+pub fn compile_diag_outbound(
+    node: &EndpointNode,
+    tag: &str,
+    record_fragment: bool,
+) -> Result<Value, ConfigError> {
+    outbound_node(node, None, tag, record_fragment)
+}
+
+pub fn compile_diag_warp_endpoint(
+    device: &WarpDevice,
+    endpoint: &WarpEndpoint,
+) -> Result<Value, ConfigError> {
+    warp_endpoint(device, endpoint, Some("direct".into()))
 }
 
 fn wireguard_node_endpoint(
@@ -1095,8 +1220,6 @@ fn tls_value(
             .unwrap_or_else(|| host.to_string())),
     );
     if fragment {
-        tls.insert("fragment".into(), json!(true));
-        tls.insert("fragment_fallback_delay".into(), json!("500ms"));
         tls.insert("record_fragment".into(), json!(true));
     }
     let alpn: Vec<&str> = if config.alpn.is_empty() {
@@ -1155,6 +1278,23 @@ fn attach_transport(
                 "transport".into(),
                 json!({"type": "grpc", "service_name": service_name}),
             );
+        }
+        Some("httpupgrade") => {
+            let mut transport = Map::new();
+            transport.insert("type".into(), json!("httpupgrade"));
+            transport.insert(
+                "path".into(),
+                json!(config.path.clone().unwrap_or_else(|| "/".into())),
+            );
+            if let Some(host) = config
+                .host_header
+                .clone()
+                .or_else(|| config.sni.clone())
+                .filter(|value| !value.is_empty())
+            {
+                transport.insert("host".into(), json!(host));
+            }
+            proxy.insert("transport".into(), Value::Object(transport));
         }
         Some("http") => {
             let mut transport = Map::new();
@@ -1284,6 +1424,9 @@ mod tests {
             exit_ip: "203.0.113.7".into(),
             verified_at: 1_900_000_000,
             config,
+            transport: String::new(),
+            asn_group: String::new(),
+            tspu_throttled_asn: false,
         }
     }
 
@@ -1342,7 +1485,7 @@ mod tests {
             .iter()
             .find(|value| value["type"] == "selector")
             .expect("selector outbound");
-        assert_eq!(selector["tag"], "proxy");
+        assert_eq!(selector["tag"], "active");
         assert_eq!(selector["interrupt_exist_connections"], true);
         let members = selector["outbounds"].as_array().unwrap();
         assert_eq!(members.len(), 2);
@@ -1355,8 +1498,8 @@ mod tests {
             assert_eq!(value["connect_timeout"], "2s");
             assert_eq!(value["tcp_fast_open"], false);
         }
-        assert_eq!(built.json["route"]["final"], "proxy");
-        assert_eq!(built.json["dns"]["servers"][0]["detour"], "proxy");
+        assert_eq!(built.json["route"]["final"], "active");
+        assert_eq!(built.json["dns"]["servers"][0]["detour"], "active");
         assert_eq!(built.json["dns"]["strategy"], "ipv4_only");
     }
 
@@ -1470,7 +1613,7 @@ mod tests {
             TransportMode::Tun,
         ))
         .unwrap();
-        assert_eq!(global_tun.json["inbounds"][1]["mtu"], 1420);
+        assert_eq!(global_tun.json["inbounds"][1]["mtu"], 1400);
     }
 
     #[test]
@@ -1614,6 +1757,49 @@ mod tests {
     }
 
     #[test]
+    fn group_heal_inbounds_pin_each_outbound_and_pass_real_check() {
+        let mut nodes = Vec::new();
+        for i in 0..3 {
+            let mut n = node(
+                ProtocolKind::VlessReality,
+                NodeConfig {
+                    uuid: Some("7f0f0c2e-9d40-4f3e-9a9a-0c5d6b7a8b90".into()),
+                    tls: Some(true),
+                    sni: Some("www.example.com".into()),
+                    reality_public_key: Some("A".repeat(43)),
+                    reality_short_id: Some("ab12".into()),
+                    ..NodeConfig::default()
+                },
+            );
+            n.host = format!("relay-{i}.example.com");
+            nodes.push(n);
+        }
+        let built = build_group(
+            &spec(TunnelMode::Global, None, None, TransportMode::Proxy),
+            &nodes,
+        )
+        .unwrap();
+        assert_eq!(built.heal_ports.len(), 3);
+        let ports: std::collections::HashSet<u16> =
+            built.heal_ports.iter().map(|(_, p)| *p).collect();
+        assert_eq!(ports.len(), 3);
+        let inbounds = built.json["inbounds"].as_array().unwrap();
+        for (idx, (slot, _)) in built.heal_ports.iter().enumerate() {
+            assert_eq!(slot, &format!("node-{idx}"));
+            let expected_in = format!("heal-in-{idx}");
+            assert!(inbounds
+                .iter()
+                .any(|ib| ib["tag"] == expected_in.as_str() && ib["type"] == "mixed"));
+        }
+        let rules = built.json["route"]["rules"].as_array().unwrap();
+        for (idx, rule) in rules.iter().take(3).enumerate() {
+            assert_eq!(rule["inbound"][0], format!("heal-in-{idx}"));
+            assert_eq!(rule["outbound"], format!("node-{idx}"));
+        }
+        run_check(&built.json);
+    }
+
+    #[test]
     fn all_three_modes_pass_sing_box_check() {
         let (device, endpoint) = sample_warp();
         let warp = build(&spec(
@@ -1674,7 +1860,7 @@ mod tests {
         ];
         let built = build(&spec).unwrap();
         assert_eq!(built.json["inbounds"][1]["interface_name"], "Vesper");
-        assert_eq!(built.json["inbounds"][1]["mtu"], 1420);
+        assert_eq!(built.json["inbounds"][1]["mtu"], 1400);
         assert_eq!(built.json["inbounds"][1]["stack"], "system");
         assert_eq!(built.json["route"]["auto_detect_interface"], true);
         assert_eq!(built.json["inbounds"][1]["auto_route"], true);
@@ -1774,15 +1960,104 @@ mod tests {
         stealth_spec.stealth = true;
         let built = build(&stealth_spec).unwrap();
         let outbound = &built.json["outbounds"][0];
-        assert_eq!(outbound["tls"]["fragment"], true);
+        assert!(outbound["tls"]["fragment"].is_null());
+        assert!(outbound["tls"]["fragment_fallback_delay"].is_null());
         assert_eq!(outbound["tls"]["record_fragment"], true);
-        assert_eq!(outbound["tls"]["fragment_fallback_delay"], "500ms");
         let rules = built.json["route"]["rules"].as_array().unwrap();
-        assert!(rules.iter().any(|rule| {
-            rule["action"] == "route-options"
-                && rule["tls_fragment"] == true
-                && rule["tls_fragment_fallback_delay"] == "500ms"
-        }));
+        assert!(!rules.iter().any(|rule| rule["action"] == "route-options"));
+        run_check(&built.json);
+    }
+
+    #[test]
+    fn hyper_race_group_marks_only_class_four_with_record_fragment_and_passes_real_check() {
+        let mut hy2 = node(
+            ProtocolKind::Hysteria2,
+            NodeConfig {
+                password: Some("pw".into()),
+                ..NodeConfig::default()
+            },
+        );
+        hy2.host = "hy2.example.com".into();
+        hy2.exit_ip = "203.0.113.20".into();
+        let mut grpc = node(
+            ProtocolKind::VlessReality,
+            NodeConfig {
+                uuid: Some("7f0f0c2e-9d40-4f3e-9a9a-0c5d6b7a8b90".into()),
+                tls: Some(true),
+                sni: Some("www.example.com".into()),
+                network: Some("grpc".into()),
+                service_name: Some("svc".into()),
+                reality_public_key: Some("7cpxvlf8aR8zwd5mTky86J0oR135SJZ6u6FV59S_SSU".into()),
+                reality_short_id: Some("ab12".into()),
+                ..NodeConfig::default()
+            },
+        );
+        grpc.host = "grpc.example.com".into();
+        grpc.exit_ip = "203.0.113.21".into();
+        let mut vision = node(
+            ProtocolKind::VlessReality,
+            NodeConfig {
+                uuid: Some("7f0f0c2e-9d40-4f3e-9a9a-0c5d6b7a8b90".into()),
+                tls: Some(true),
+                sni: Some("www.example.com".into()),
+                flow: Some("xtls-rprx-vision".into()),
+                reality_public_key: Some("7cpxvlf8aR8zwd5mTky86J0oR135SJZ6u6FV59S_SSU".into()),
+                reality_short_id: Some("ab12".into()),
+                ..NodeConfig::default()
+            },
+        );
+        vision.host = "vision.example.com".into();
+        vision.exit_ip = "203.0.113.22".into();
+        let group_spec = spec(TunnelMode::Fastest, None, None, TransportMode::Proxy);
+        let built = build_group(&group_spec, &[hy2, grpc, vision]).unwrap();
+        let outbounds = built.json["outbounds"].as_array().unwrap();
+        let selector = outbounds
+            .iter()
+            .find(|outbound| outbound["type"] == "selector")
+            .unwrap();
+        assert_eq!(selector["tag"], "active");
+        for outbound in outbounds {
+            assert!(outbound["tls"]["fragment"].is_null());
+            assert!(outbound["tls"]["fragment_fallback_delay"].is_null());
+        }
+        let hy_out = outbounds
+            .iter()
+            .find(|outbound| outbound["type"] == "hysteria2")
+            .unwrap();
+        assert!(hy_out["tls"]["record_fragment"].is_null());
+        let record_flags: Vec<bool> = outbounds
+            .iter()
+            .filter(|outbound| outbound["type"] == "vless")
+            .map(|outbound| outbound["tls"]["record_fragment"] == true)
+            .collect();
+        assert!(record_flags.contains(&true));
+        assert!(record_flags.contains(&false));
+        let rules = built.json["route"]["rules"].as_array().unwrap();
+        assert!(!rules.iter().any(|rule| rule["action"] == "route-options"));
+        run_check(&built.json);
+    }
+
+    #[test]
+    fn group_without_other_rules_still_pins_heal_inbounds() {
+        let mut hy2 = node(
+            ProtocolKind::Hysteria2,
+            NodeConfig {
+                password: Some("pw".into()),
+                ..NodeConfig::default()
+            },
+        );
+        hy2.host = "hy2.example.com".into();
+        hy2.exit_ip = "203.0.113.20".into();
+        let mut group_spec = spec(TunnelMode::Fastest, None, None, TransportMode::Proxy);
+        group_spec.quic_compatibility = false;
+        group_spec.adblock_rule_set = None;
+        group_spec.direct_processes = Vec::new();
+        let built = build_group(&group_spec, &[hy2]).unwrap();
+        let rules = built.json["route"]["rules"].as_array().unwrap();
+        assert!(rules
+            .iter()
+            .any(|rule| { rule["inbound"][0] == "heal-in-0" && rule["outbound"] == "node-0" }));
+        assert!(built.heal_ports.iter().any(|(tag, _)| tag == "node-0"));
         run_check(&built.json);
     }
 
@@ -1877,5 +2152,57 @@ mod tests {
         };
         assert_eq!(manifest.schema_version, 1);
         let _ = LocationTier::Tier1;
+    }
+    #[test]
+    fn bootstrap_dns_is_local_direct_and_doh_stays_inside_tunnel_and_russia_direct_routes() {
+        let node = node(
+            ProtocolKind::VlessReality,
+            NodeConfig {
+                uuid: Some("00000000-0000-0000-0000-000000000001".into()),
+                reality_public_key: Some("A".repeat(43)),
+                tls: Some(true),
+                ..NodeConfig::default()
+            },
+        );
+        let mut s = spec(TunnelMode::Global, Some(node), None, TransportMode::Tun);
+        s.stealth = true;
+        s.regional_bypass = RegionalBypass::Russia;
+        s.regional_rule_set = Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../app/assets/rulesets/direct-ru.srs")
+                .display()
+                .to_string(),
+        );
+        let built = build(&s).unwrap();
+        let servers = built.json["dns"]["servers"].as_array().unwrap();
+        let bootstrap = servers
+            .iter()
+            .find(|entry| entry["tag"] == "bootstrap")
+            .unwrap();
+        assert_eq!(bootstrap["type"], json!("local"));
+        assert!(
+            bootstrap.get("detour").is_none(),
+            "bootstrap local DNS must use raw socket dialer without outbound detour"
+        );
+        assert!(bootstrap.get("server").is_none());
+        let doh = servers.iter().find(|entry| entry["tag"] == "doh").unwrap();
+        let doh_fallback = servers
+            .iter()
+            .find(|entry| entry["tag"] == "doh-fallback")
+            .unwrap();
+        assert_eq!(doh["detour"], json!("proxy"));
+        assert_eq!(doh_fallback["detour"], json!("proxy"));
+        assert_ne!(doh["detour"], json!("direct"));
+        assert_ne!(doh_fallback["detour"], json!("direct"));
+
+        let rules = built.json["route"]["rules"].as_array().unwrap();
+        let sniff_pos = rules.iter().position(|r| r["action"] == "sniff").unwrap();
+        let ru_pos = rules
+            .iter()
+            .position(|r| r["domain_suffix"].is_array())
+            .unwrap();
+        assert!(sniff_pos < ru_pos);
+        assert!(!rules.iter().any(|r| r["action"] == "route-options"));
+        run_check(&built.json);
     }
 }

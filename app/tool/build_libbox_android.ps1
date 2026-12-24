@@ -3,10 +3,10 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Tools = Join-Path $Root ".tools"
 $GoVersion = "1.26.10"
 $GomobileVersion = "v0.1.12"
-$SingBoxTag = "v1.14.10"
+$SingBoxTag = "v1.14.11"
 $AndroidApi = "24"
 $Tags = "with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0"
-$Ldflags = "-X github.com/sagernet/sing-box/constant.Version=1.14.10 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1,tlsunsafeekm=1 -s -w -buildid= -checklinkname=0"
+$Ldflags = "-X github.com/sagernet/sing-box/constant.Version=1.14.11 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1,tlsunsafeekm=1 -s -w -buildid= -checklinkname=0"
 $Output = Join-Path $Root "app\android\app\libs\libbox.aar"
 $Source = Join-Path $Tools "sing-box-src"
 $GoRoot = Join-Path $Tools "go\go"
@@ -19,6 +19,9 @@ $env:GOPATH = $GoPath
 $env:GOBIN = $GoBin
 $env:PATH = "$GoRoot\bin;$GoBin;$env:PATH"
 $env:GOFLAGS = "-mod=mod"
+$env:GOCACHE = Join-Path $Tools "gocache"
+$env:GOMODCACHE = Join-Path $GoPath "pkg\mod"
+$env:GOPROXY = "https://proxy.golang.org,direct"
 
 if (-not (Test-Path (Join-Path $GoRoot "bin\go.exe"))) {
     $Archive = "go$GoVersion.windows-amd64.zip"

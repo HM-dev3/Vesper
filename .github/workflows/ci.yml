@@ -23,8 +23,8 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/sing-box.tar.gz"
           curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz"
-          echo "735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef  ${archive}" | sha256sum -c -
+            "https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz"
+          echo "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec  ${archive}" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/sing-box"
           tar -xzf "$archive" -C "$RUNNER_TEMP/sing-box" --strip-components=1
           sudo install -m 0755 "$RUNNER_TEMP/sing-box/sing-box" /usr/local/bin/sing-box

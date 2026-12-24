@@ -26,6 +26,9 @@ class EndpointNode {
   final String exitIp;
   final int verifiedAt;
   final NodeConfig config;
+  final String transport;
+  final String asnGroup;
+  final bool tspuThrottledAsn;
 
   const EndpointNode({
     required this.id,
@@ -46,6 +49,9 @@ class EndpointNode {
     required this.exitIp,
     required this.verifiedAt,
     required this.config,
+    required this.transport,
+    required this.asnGroup,
+    required this.tspuThrottledAsn,
   });
 
   @override
@@ -67,7 +73,10 @@ class EndpointNode {
       stealthCapable.hashCode ^
       exitIp.hashCode ^
       verifiedAt.hashCode ^
-      config.hashCode;
+      config.hashCode ^
+      transport.hashCode ^
+      asnGroup.hashCode ^
+      tspuThrottledAsn.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -91,7 +100,10 @@ class EndpointNode {
           stealthCapable == other.stealthCapable &&
           exitIp == other.exitIp &&
           verifiedAt == other.verifiedAt &&
-          config == other.config;
+          config == other.config &&
+          transport == other.transport &&
+          asnGroup == other.asnGroup &&
+          tspuThrottledAsn == other.tspuThrottledAsn;
 }
 
 class LocationBucket {

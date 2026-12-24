@@ -1,7 +1,7 @@
 name: vesper
 description: "Vesper — privacy-first, multi-hop VPN client for Android, Windows and macOS."
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.1.1+3
 
 environment:
   sdk: ^3.14.0

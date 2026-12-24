@@ -81,6 +81,7 @@ class UpdateGateController extends ChangeNotifier with WidgetsBindingObserver {
   String? get currentVersion => _currentVersion;
   bool get retrying => _retrying;
   String? get problem => _evaluation?.failure;
+  List<String> get lastMirrorErrors => _service?.lastMirrorErrors ?? const <String>[];
   UpdateStrings get strings => UpdateStrings.of(_language);
 
   Future<void> start() async {
@@ -127,6 +128,9 @@ class UpdateGateController extends ChangeNotifier with WidgetsBindingObserver {
       currentBuild: _currentBuild,
       preferWindowsDownload: Platform.isWindows,
       allowDevOrigin: kUpdateInsecureAllowed,
+      mirrorUrls: kDefaultUpdateUrl.isEmpty && manifestUrl == AppConfig.versionMirrors.first
+          ? AppConfig.versionMirrors
+          : const <String>[],
     );
     unawaited(_registerBackgroundCheck());
     await _refresh();

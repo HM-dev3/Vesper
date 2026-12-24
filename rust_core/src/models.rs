@@ -42,7 +42,7 @@ pub struct Preferences {
 }
 
 pub const STEALTH_MODES: [&str; 2] = ["auto", "stealth"];
-pub const REGIONAL_BYPASS_MODES: [&str; 4] = ["off", "ru", "ir", "lan"];
+pub const REGIONAL_BYPASS_MODES: [&str; 2] = ["off", "auto"];
 
 fn default_true() -> bool {
     true
@@ -103,7 +103,10 @@ impl Preferences {
             self.stealth_mode = "auto".into();
         }
         if !REGIONAL_BYPASS_MODES.contains(&self.regional_bypass.as_str()) {
-            self.regional_bypass = "off".into();
+            self.regional_bypass = match self.regional_bypass.trim().to_ascii_lowercase().as_str() {
+                "ru" | "ir" | "lan" | "local" | "local_lan" | "auto" => "auto".into(),
+                _ => "off".into(),
+            };
         }
         self.manifest_url = self.manifest_url.trim().to_string();
         self.selected_private_id = self.selected_private_id.trim().to_string();
@@ -315,6 +318,8 @@ pub struct TunnelConnectOptions {
     pub nodes: Vec<crate::manifest::EndpointNode>,
     #[serde(default)]
     pub blocked_packages: Vec<String>,
+    #[serde(default)]
+    pub network_fingerprint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

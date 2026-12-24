@@ -154,6 +154,9 @@ fn to_server(parsed: &ParsedNode, raw: &str, label: Option<String>, now: u64) ->
         exit_ip: String::new(),
         verified_at: 0,
         config: parsed.config.clone(),
+        transport: String::new(),
+        asn_group: String::new(),
+        tspu_throttled_asn: false,
     };
     PrivateServer {
         id,

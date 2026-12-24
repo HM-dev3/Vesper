@@ -78,6 +78,7 @@ async fn main() -> Result<()> {
         transport: transport.clone(),
         nodes: chosen,
         blocked_packages: Vec::new(),
+        network_fingerprint: String::new(),
     })
     .await;
     println!(

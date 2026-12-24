@@ -148,6 +148,7 @@ pub struct WarpManager {
 
 impl WarpManager {
     pub fn new(store: Arc<dyn SecretStore>) -> Result<Self> {
+        crate::crypto::ensure_provider();
         let http = reqwest::Client::builder()
             .user_agent(WARP_USER_AGENT)
             .timeout(std::time::Duration::from_secs(30))

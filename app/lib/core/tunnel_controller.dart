@@ -168,7 +168,8 @@ class RustTunnelController extends TunnelController {
     }
     final effectiveTransport = transport;
     final usesWarp = mode == 'warp_fast_shield' || mode == 'double_hop';
-    final needsNode = mode == 'global_location' || mode == 'double_hop';
+    final needsNode =
+        mode == 'global_location' || mode == 'double_hop' || mode == 'fastest';
     if (needsNode && nodes.isEmpty) {
       _snapshot = const TunnelSnapshot(
         phase: TunnelPhase.error,
@@ -215,6 +216,7 @@ class RustTunnelController extends TunnelController {
           transport: effectiveTransport,
           nodes: _lastNodes,
           blockedPackages: const <String>[],
+          networkFingerprint: '',
         ),
       );
       _status = result;

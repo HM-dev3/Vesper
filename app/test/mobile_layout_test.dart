@@ -234,7 +234,7 @@ void main() {
           );
           expect(tester.takeException(), isNull);
           expect(find.text('Fastest'), findsOneWidget);
-          expect(find.text('Auto-selects lowest latency'), findsWidgets);
+          expect(find.text('Adaptive Hyper-Race'), findsWidgets);
         },
       );
       testWidgets(
@@ -497,6 +497,9 @@ void main() {
       throughputKbps: 1000,
       stealthCapable: false,
       exitIp: '203.0.113.7',
+      transport: 'tcp',
+      asnGroup: 'as-test',
+      tspuThrottledAsn: false,
       verifiedAt: 1_900_000_000,
       config: const NodeConfig(alpn: []),
     );
@@ -932,6 +935,9 @@ EndpointNode makeNode(String id) => EndpointNode(
   throughputKbps: 0,
   stealthCapable: false,
   exitIp: '203.0.113.7',
+  transport: 'tcp',
+  asnGroup: 'as-test',
+  tspuThrottledAsn: false,
   verifiedAt: 1_900_000_000,
   config: const NodeConfig(alpn: []),
 );
@@ -961,6 +967,9 @@ LocationBucket bucket(String code, String country, String city) {
         throughputKbps: 0,
         stealthCapable: false,
         exitIp: '203.0.113.7',
+        transport: 'tcp',
+        asnGroup: 'as-test',
+        tspuThrottledAsn: false,
         verifiedAt: 1_900_000_000,
         config: const NodeConfig(alpn: []),
       ),

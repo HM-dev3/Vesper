@@ -371,6 +371,7 @@ impl UpstreamClient {
             clients
                 .entry(format!("{url}|{address}"))
                 .or_insert_with(|| {
+                    install_crypto();
                     reqwest::Client::builder()
                         .resolve(&host, address)
                         .tcp_nodelay(true)
@@ -634,10 +635,10 @@ fn root_store() -> rustls::RootCertStore {
     roots
 }
 
-fn install_crypto() {
+pub(crate) fn install_crypto() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
 }
 
@@ -658,10 +659,10 @@ fn doq_tls_config() -> Arc<rustls::ClientConfig> {
 fn build_tls_config(alpn: &[u8]) -> Arc<rustls::ClientConfig> {
     install_crypto();
     let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
-    .expect("ring provider supports the default TLS versions")
+    .expect("aws-lc-rs provider supports the default TLS versions")
     .with_root_certificates(root_store())
     .with_no_client_auth();
     config.alpn_protocols = vec![alpn.to_vec()];

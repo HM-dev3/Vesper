@@ -61,7 +61,7 @@ foreach ($required in @('vesper.exe', 'vpn_core.dll', 'sing-box.exe', 'wintun.dl
 }
 
 $engineHash = (Get-FileHash (Join-Path $ReleaseDir 'sing-box.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($engineHash -ne '60b7336156e510111d69ebe58a82d3cef4f96450ee1c4aa65927bd2c4bf4f663') {
+if ($engineHash -ne '221a7ecb4e3caa723f77976ed4e085d625f54d776d1425492aeef4a90cb814d6') {
   throw "sing-box.exe checksum mismatch: $engineHash"
 }
 $wintunHash = (Get-FileHash (Join-Path $ReleaseDir 'wintun.dll') -Algorithm SHA256).Hash.ToLowerInvariant()

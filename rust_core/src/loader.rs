@@ -55,6 +55,7 @@ pub fn signature_url(manifest_url: &str) -> Result<Url> {
 }
 
 fn client_with_timeout(timeout: Duration) -> Result<reqwest::Client> {
+    crate::crypto::ensure_provider();
     Ok(reqwest::Client::builder()
         .user_agent(concat!("VspCore/", env!("CARGO_PKG_VERSION")))
         .timeout(timeout)
@@ -247,6 +248,27 @@ fn to_load(
     }
 }
 
+fn keep_newer_cached(
+    url: &str,
+    fetched_generated_at: u64,
+    cached: Option<DirectoryLoad>,
+) -> Option<DirectoryLoad> {
+    let cached = cached?;
+    if fetched_generated_at >= cached.manifest.generated_at {
+        return None;
+    }
+    let mut kept = cached;
+    kept.url = url.to_string();
+    kept.http_status = Some(200);
+    kept.bytes = 0;
+    kept.from_cache = true;
+    kept.warning = Some(
+        "Directory mirror is older than the verified local copy; keeping the newer directory."
+            .into(),
+    );
+    Some(kept)
+}
+
 pub async fn load(url: &str) -> Result<DirectoryLoad> {
     let store = runtime::store()?;
     let mut chain: Vec<String> = Vec::new();
@@ -269,7 +291,7 @@ pub async fn load(url: &str) -> Result<DirectoryLoad> {
     load_chain_with_store(&chain, store).await
 }
 
-fn is_custom_source(url: &str, mirrors: &[String; 3]) -> bool {
+fn is_custom_source(url: &str, mirrors: &[String]) -> bool {
     let default_url = crate::default_manifest_url();
     let default_host = default_url
         .split('/')
@@ -287,6 +309,10 @@ async fn load_chain_with_store(chain: &[String], store: &Store) -> Result<Direct
     for url in chain {
         match fetch_network_with_timeout(url, store, MIRROR_TIMEOUT).await {
             Ok(NetworkFetch::Fetched(fetched)) => {
+                let cached = load_cached_with_store(store).ok().flatten();
+                if let Some(kept) = keep_newer_cached(url, fetched.manifest.generated_at, cached) {
+                    return Ok(kept);
+                }
                 store.cache_manifest(
                     &fetched.body,
                     &fetched.signature,
@@ -355,6 +381,10 @@ async fn load_chain_with_store(chain: &[String], store: &Store) -> Result<Direct
 async fn load_with_store(url: &str, store: &Store) -> Result<DirectoryLoad> {
     match fetch_network(url, store).await {
         Ok(NetworkFetch::Fetched(fetched)) => {
+            let cached = load_cached_with_store(store).ok().flatten();
+            if let Some(kept) = keep_newer_cached(url, fetched.manifest.generated_at, cached) {
+                return Ok(kept);
+            }
             store.cache_manifest(
                 &fetched.body,
                 &fetched.signature,
@@ -418,8 +448,12 @@ pub fn load_seed(body: Vec<u8>, signature_bytes: Vec<u8>) -> Result<DirectoryLoa
         .context("bundled manifest signature verification failed")?;
     let fetched_at = crate::unix_now();
     let store = runtime::store()?;
-    let has_cache = load_cached_with_store(&store).ok().flatten().is_some();
-    if !has_cache {
+    let cached = load_cached_with_store(&store).ok().flatten();
+    let seed_is_newer = cached
+        .as_ref()
+        .map(|existing| manifest.generated_at > existing.manifest.generated_at)
+        .unwrap_or(true);
+    if seed_is_newer {
         store.cache_manifest(
             &body,
             signature.trim(),
@@ -428,15 +462,26 @@ pub fn load_seed(body: Vec<u8>, signature_bytes: Vec<u8>) -> Result<DirectoryLoa
             &manifest.key_id,
         )?;
     }
-    Ok(to_load(
-        manifest,
-        "asset://vesper/directory/manifest.json".into(),
-        fetched_at,
-        true,
-        Some("Loaded from the signed directory bundled in the APK.".into()),
-        None,
-        0,
-    ))
+    let from_cache = !seed_is_newer;
+    let chosen = if from_cache {
+        cached.map(|mut existing| {
+            existing.warning = Some("Loaded the newer signature-verified cached directory.".into());
+            existing
+        })
+    } else {
+        None
+    };
+    Ok(chosen.unwrap_or_else(|| {
+        to_load(
+            manifest,
+            "asset://vesper/directory/manifest.json".into(),
+            fetched_at,
+            true,
+            Some("Loaded from the signed directory bundled in the APK.".into()),
+            None,
+            0,
+        )
+    }))
 }
 
 pub fn load_cached() -> Result<Option<DirectoryLoad>> {
@@ -472,6 +517,44 @@ mod tests {
     use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn stale_mirror_never_replaces_newer_cached_directory() {
+        let body = include_bytes!("../../app/assets/directory/manifest.json").to_vec();
+        let sig =
+            String::from_utf8(include_bytes!("../../app/assets/directory/manifest.sig").to_vec())
+                .unwrap();
+        let manifest = crate::manifest::verify_signed_manifest(&body, sig.trim()).unwrap();
+        let newer = manifest.generated_at;
+        let cached = to_load(
+            manifest,
+            "asset://vesper/directory/manifest.json".into(),
+            1,
+            true,
+            None,
+            None,
+            0,
+        );
+        assert!(keep_newer_cached(
+            "https://mirror.example/manifest.json",
+            newer.saturating_sub(1),
+            Some(cached.clone())
+        )
+        .is_some());
+        assert!(keep_newer_cached(
+            "https://mirror.example/manifest.json",
+            newer,
+            Some(cached.clone())
+        )
+        .is_none());
+        assert!(keep_newer_cached(
+            "https://mirror.example/manifest.json",
+            newer + 1,
+            Some(cached)
+        )
+        .is_none());
+        assert!(keep_newer_cached("https://mirror.example/manifest.json", newer, None).is_none());
+    }
 
     #[test]
     fn signature_url_is_a_sibling_of_manifest_json() {
@@ -663,6 +746,64 @@ mod tests {
         assert_eq!(second.bytes, 0);
         assert_eq!(manifest_requests.load(Ordering::SeqCst), 2);
         assert_eq!(signature_requests.load(Ordering::SeqCst), 1);
+        server.abort();
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn four_mirror_chain_falls_back_from_three_dead_mirrors_to_fourth() {
+        let body = include_bytes!("../../app/assets/directory/manifest.json").to_vec();
+        let signature = include_bytes!("../../app/assets/directory/manifest.sig").to_vec();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    return;
+                };
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 1024];
+                loop {
+                    let read = stream.read(&mut buffer).await.unwrap_or(0);
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                    if request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let text = String::from_utf8_lossy(&request);
+                if text.contains("manifest.sig") {
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        &[("Content-Type", "text/plain")],
+                        &signature,
+                    )
+                    .await;
+                } else {
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        &[("Content-Type", "application/json")],
+                        &body,
+                    )
+                    .await;
+                }
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let chain = vec![
+            "http://127.0.0.1:1/manifest.json".to_string(),
+            "http://127.0.0.1:2/manifest.json".to_string(),
+            "http://127.0.0.1:3/manifest.json".to_string(),
+            format!("http://127.0.0.1:{}/manifest.json", address.port()),
+        ];
+        assert_eq!(crate::directory_mirrors().len(), 4);
+        let loaded = load_chain_with_store(&chain, &store).await.unwrap();
+        assert_eq!(loaded.url, chain[3]);
+        assert_eq!(loaded.http_status, Some(200));
+        assert!(!loaded.from_cache);
         server.abort();
     }
 }

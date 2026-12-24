@@ -16,55 +16,21 @@ class CountryFlagBadge extends StatelessWidget {
   final double size;
 
   static const supportedCountryCodes = <String>[
-    'AE',
-    'AL',
-    'AR',
-    'AT',
-    'AU',
-    'BE',
-    'BG',
-    'BR',
-    'BY',
-    'CA',
-    'CH',
-    'CZ',
-    'DE',
-    'DK',
-    'EE',
-    'ES',
-    'FI',
-    'FR',
-    'GB',
-    'HK',
-    'IE',
-    'IL',
-    'IN',
-    'IS',
-    'IT',
-    'JP',
-    'KR',
-    'KZ',
-    'LT',
-    'LV',
-    'MD',
-    'MX',
-    'NG',
-    'NL',
-    'NO',
-    'NZ',
-    'PL',
-    'PT',
-    'RO',
-    'RU',
-    'SE',
-    'SG',
-    'TH',
-    'TR',
-    'TW',
-    'UA',
-    'US',
-    'VN',
-    'ZA',
+    'AE', 'AL', 'AR', 'AT',
+    'AU', 'BE', 'BG', 'BR',
+    'BY', 'CA', 'CH', 'CZ',
+    'DE', 'DK', 'EE', 'ES',
+    'FI', 'FR', 'GB', 'HK',
+    'HR', 'IE', 'IL', 'IN',
+    'IS', 'IT', 'JP', 'KH',
+    'KR', 'KZ', 'LK', 'LT',
+    'LU', 'LV', 'MD', 'MX',
+    'MY', 'NG', 'NL', 'NO',
+    'NZ', 'PH', 'PL', 'PT',
+    'RO', 'RS', 'RU', 'SE',
+    'SG', 'SK', 'TH', 'TJ',
+    'TM', 'TR', 'TW', 'UA',
+    'US', 'VN', 'ZA',
   ];
 
   static const flagPalette = <Color>[
@@ -367,6 +333,108 @@ class _FlagPainter extends CustomPainter {
         _albania(canvas, rect);
       case 'BY':
         _belarus(canvas, rect);
+      case 'HR':
+        _horizontal(canvas, rect, const [_FlagColors.red, _FlagColors.white, _FlagColors.blue]);
+        final hrShield = Rect.fromCenter(
+          center: rect.center,
+          width: rect.shortestSide * 0.2,
+          height: rect.shortestSide * 0.22,
+        );
+        canvas.drawRect(hrShield, Paint()..color = _FlagColors.red);
+        for (var row = 0; row < 4; row++) {
+          for (var col = 0; col < 4; col++) {
+            if ((row + col).isEven) {
+              final cw = hrShield.width / 4;
+              canvas.drawRect(
+                Rect.fromLTWH(hrShield.left + col * cw, hrShield.top + row * cw, cw + 0.2, cw + 0.2),
+                Paint()..color = _FlagColors.white,
+              );
+            }
+          }
+        }
+      case 'KH':
+        _horizontal(canvas, rect, const [_FlagColors.blue, _FlagColors.red, _FlagColors.blue], weights: const [1, 2, 1]);
+        final khC = rect.center;
+        final khW = rect.shortestSide * 0.34;
+        canvas.drawRect(Rect.fromCenter(center: Offset(khC.dx, khC.dy + khW * 0.22), width: khW, height: khW * 0.16), Paint()..color = _FlagColors.white);
+        for (final dx in [-0.3, 0.0, 0.3]) {
+          canvas.drawRect(
+            Rect.fromCenter(center: Offset(khC.dx + khW * dx, khC.dy - khW * (dx == 0 ? 0.02 : -0.05)), width: khW * 0.16, height: khW * (dx == 0 ? 0.52 : 0.4)),
+            Paint()..color = _FlagColors.white,
+          );
+        }
+      case 'LK':
+        canvas.drawRect(rect, Paint()..color = _FlagColors.green);
+        canvas.drawRect(Rect.fromLTWH(rect.left + rect.width * 0.12, rect.top, rect.width * 0.12, rect.height), Paint()..color = _FlagColors.orange);
+        final lkField = Rect.fromLTWH(rect.left + rect.width * 0.27, rect.top + rect.height * 0.08, rect.width * 0.67, rect.height * 0.84);
+        canvas.drawRect(lkField, Paint()..color = _FlagColors.maroon);
+        _star(canvas, lkField.center, lkField.shortestSide * 0.26, _FlagColors.gold, 4);
+      case 'LU':
+        _horizontal(canvas, rect, const [_FlagColors.red, _FlagColors.white, _FlagColors.lightBlue]);
+      case 'MY':
+        for (var i = 0; i < 14; i++) {
+          final sh = rect.height / 14;
+          canvas.drawRect(
+            Rect.fromLTWH(rect.left, rect.top + i * sh, rect.width, sh + 0.3),
+            Paint()..color = i.isEven ? _FlagColors.red : _FlagColors.white,
+          );
+        }
+        final myCanton = Rect.fromLTWH(rect.left, rect.top, rect.width * 0.52, rect.height * 8 / 14);
+        canvas.drawRect(myCanton, Paint()..color = _FlagColors.navy);
+        final myMc = Offset(myCanton.left + myCanton.width * 0.3, myCanton.center.dy);
+        _circle(canvas, myMc, myCanton.height * 0.3, _FlagColors.yellow);
+        _circle(canvas, Offset(myMc.dx + myCanton.height * 0.12, myMc.dy), myCanton.height * 0.25, _FlagColors.navy);
+        _star(canvas, Offset(myCanton.left + myCanton.width * 0.7, myCanton.center.dy), myCanton.height * 0.2, _FlagColors.yellow, 14);
+      case 'PH':
+        _horizontal(canvas, rect, const [_FlagColors.blue, _FlagColors.red]);
+        final phTri = Path()
+          ..moveTo(rect.left, rect.top)
+          ..lineTo(rect.left + rect.width * 0.42, rect.center.dy)
+          ..lineTo(rect.left, rect.bottom)
+          ..close();
+        canvas.drawPath(phTri, Paint()..color = _FlagColors.white);
+        _star(canvas, Offset(rect.left + rect.width * 0.12, rect.center.dy), rect.shortestSide * 0.1, _FlagColors.gold, 8);
+      case 'RS':
+        _horizontal(canvas, rect, const [_FlagColors.red, _FlagColors.blue, _FlagColors.white]);
+        final rsC = Offset(rect.left + rect.width * 0.36, rect.center.dy + rect.height * 0.05);
+        final rsShield = Rect.fromCenter(center: rsC, width: rect.shortestSide * 0.2, height: rect.shortestSide * 0.24);
+        canvas.drawRect(rsShield, Paint()..color = _FlagColors.red);
+        final rsCrossW = rsShield.width * 0.22;
+        canvas.drawRect(Rect.fromCenter(center: rsShield.center, width: rsCrossW, height: rsShield.height * 0.8), Paint()..color = _FlagColors.white);
+        canvas.drawRect(Rect.fromCenter(center: rsShield.center, width: rsShield.width * 0.8, height: rsCrossW), Paint()..color = _FlagColors.white);
+      case 'SK':
+        _horizontal(canvas, rect, const [_FlagColors.white, _FlagColors.blue, _FlagColors.red]);
+        final skShield = Path()
+          ..moveTo(rect.left + rect.width * 0.2, rect.top + rect.height * 0.2)
+          ..lineTo(rect.left + rect.width * 0.38, rect.top + rect.height * 0.2)
+          ..lineTo(rect.left + rect.width * 0.38, rect.top + rect.height * 0.62)
+          ..lineTo(rect.left + rect.width * 0.29, rect.top + rect.height * 0.78)
+          ..lineTo(rect.left + rect.width * 0.2, rect.top + rect.height * 0.62)
+          ..close();
+        canvas.drawPath(skShield, Paint()..color = _FlagColors.red);
+        final skMid = Offset(rect.left + rect.width * 0.29, rect.top + rect.height * 0.42);
+        canvas.drawRect(Rect.fromCenter(center: skMid, width: rect.shortestSide * 0.03, height: rect.shortestSide * 0.24), Paint()..color = _FlagColors.white);
+        canvas.drawRect(Rect.fromCenter(center: skMid, width: rect.shortestSide * 0.13, height: rect.shortestSide * 0.03), Paint()..color = _FlagColors.white);
+      case 'TJ':
+        _horizontal(canvas, rect, const [_FlagColors.red, _FlagColors.white, _FlagColors.darkGreen], weights: const [1, 2, 1]);
+        final tjC = rect.center;
+        canvas.drawRect(Rect.fromCenter(center: Offset(tjC.dx, tjC.dy + rect.shortestSide * 0.05), width: rect.shortestSide * 0.28, height: rect.shortestSide * 0.08), Paint()..color = _FlagColors.gold);
+        for (var i = -2; i <= 2; i++) {
+          _star(canvas, Offset(tjC.dx + i * rect.shortestSide * 0.06, tjC.dy - rect.shortestSide * 0.05), rect.shortestSide * 0.02, _FlagColors.gold, 5);
+        }
+      case 'TM':
+        canvas.drawRect(rect, Paint()..color = _FlagColors.darkGreen);
+        canvas.drawRect(Rect.fromLTWH(rect.left, rect.top, rect.width * 0.24, rect.height), Paint()..color = _FlagColors.maroon);
+        for (var i = 0; i < 3; i++) {
+          final gy = rect.top + rect.height * (0.2 + i * 0.3);
+          canvas.drawRect(Rect.fromCenter(center: Offset(rect.left + rect.width * 0.12, gy), width: rect.shortestSide * 0.08, height: rect.shortestSide * 0.08), Paint()..color = _FlagColors.gold);
+        }
+        final tmMc = Offset(rect.left + rect.width * 0.56, rect.center.dy);
+        _circle(canvas, tmMc, rect.shortestSide * 0.18, _FlagColors.white);
+        _circle(canvas, Offset(tmMc.dx + rect.shortestSide * 0.07, tmMc.dy), rect.shortestSide * 0.15, _FlagColors.darkGreen);
+        for (var i = 0; i < 5; i++) {
+          _star(canvas, Offset(tmMc.dx + rect.shortestSide * (0.08 + (i % 3) * 0.05), tmMc.dy + rect.shortestSide * (-0.12 + i * 0.06)), rect.shortestSide * 0.02, _FlagColors.white, 5);
+        }
       default:
         _fallback(canvas, rect);
     }

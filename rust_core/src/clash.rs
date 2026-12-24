@@ -45,6 +45,7 @@ struct SelectorResponse {
 
 impl ClashApiClient {
     pub fn new(port: u16, secret: &str) -> Result<Self> {
+        crate::crypto::ensure_provider();
         let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(3))
@@ -78,6 +79,7 @@ impl ClashApiClient {
             .put(format!("{}/proxies/{}", self.base, group))
             .bearer_auth(&self.secret)
             .json(&serde_json::json!({ "name": tag }))
+            .timeout(Duration::from_millis(800))
             .send()
             .await?;
         if !response.status().is_success() {

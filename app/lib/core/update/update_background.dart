@@ -35,12 +35,17 @@ void updateCheckDispatcher() {
       await rust_api.initCore(appDataDir: _androidAppDataDir());
       final info = await PackageInfo.fromPlatform();
       const backend = RustGateBackend();
+      final manifestUrl = kDefaultUpdateUrl.isNotEmpty
+          ? kDefaultUpdateUrl
+          : await backend.manifestUrl();
       final service = UpdateGateService(
         client: IoUpdateHttpClient(),
         backend: backend,
-        manifestUrl: kDefaultUpdateUrl.isNotEmpty
-            ? kDefaultUpdateUrl
-            : await backend.manifestUrl(),
+        manifestUrl: manifestUrl,
+        mirrorUrls: kDefaultUpdateUrl.isEmpty &&
+                manifestUrl == AppConfig.versionMirrors.first
+            ? AppConfig.versionMirrors
+            : const <String>[],
         currentVersion: info.version,
         currentBuild: int.tryParse(info.buildNumber),
         allowDevOrigin: kUpdateInsecureAllowed,

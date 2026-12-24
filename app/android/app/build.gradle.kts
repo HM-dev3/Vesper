@@ -197,6 +197,21 @@ val buildRustCore = tasks.register<Exec>("buildRustCore") {
             environment("VESPER_ANDROID_CERT_SHA256", digest)
         }
     }
+    val sdkHome = System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }
+        ?: File(System.getProperty("user.home"), "AppData/Local/Android/Sdk").absolutePath
+    val cmakeHome = File(sdkHome, "cmake/3.22.1")
+    if (cmakeHome.isDirectory) {
+        environment("CMAKE", File(cmakeHome, "bin/cmake.exe").absolutePath)
+        environment(
+            "PATH",
+            File(cmakeHome, "bin").absolutePath + File.pathSeparator + (System.getenv("PATH") ?: ""),
+        )
+    }
+    val ndkHome = File(sdkHome, "ndk/27.0.12077973")
+    if (ndkHome.isDirectory) {
+        environment("ANDROID_NDK_HOME", ndkHome.absolutePath)
+        environment("ANDROID_NDK_ROOT", ndkHome.absolutePath)
+    }
     environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
     environment("CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
     commandLine(

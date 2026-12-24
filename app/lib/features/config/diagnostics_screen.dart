@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, debugPrint, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_services.dart';
+import '../../core/connection_diagnostics_service.dart';
 import '../../core/directory_controller.dart';
 import '../../core/firewall_controller.dart';
 import '../../core/format.dart';
@@ -13,11 +15,15 @@ import '../../src/rust/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_typography.dart';
 import '../../widgets/mono_controls.dart';
+import '../../widgets/glass_button.dart';
 import '../../l10n/v_text.dart';
 import '../../l10n/app_locale.dart';
 
 class DiagnosticsScreen extends StatefulWidget {
-  const DiagnosticsScreen({super.key});
+  const DiagnosticsScreen({super.key, this.autoRun = false, this.diagnosticsService});
+
+  final bool autoRun;
+  final ConnectionDiagnosticsService? diagnosticsService;
 
   @override
   State<DiagnosticsScreen> createState() => _DiagnosticsScreenState();
@@ -25,11 +31,157 @@ class DiagnosticsScreen extends StatefulWidget {
 
 class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   Diagnostics? _diagnostics;
+  bool _running = false;
+  bool _copied = false;
+  bool _failed = false;
+  String? _report;
 
   @override
   void initState() {
     super.initState();
     _load();
+    if (widget.autoRun) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _runConnectionTest();
+        }
+      });
+    }
+  }
+
+  Future<void> _runConnectionTest() async {
+    if (_running) return;
+    setState(() {
+      _running = true;
+      _copied = false;
+      _failed = false;
+    });
+    try {
+      final directory = context.read<DirectoryController>();
+      final preferences = context.read<PreferencesController>();
+      if (directory.manifest == null) {
+        try {
+          await directory.loadCached();
+        } catch (_) {}
+      }
+      final manifest = directory.manifest;
+      final allNodes = manifest == null
+          ? const <dynamic>[]
+          : manifest.locations.expand((bucket) => bucket.nodes).toList();
+      final loadedNodes = manifest?.totalNodes ?? allNodes.length;
+      final loadedStealth = allNodes.where((node) => node.stealthCapable).length;
+      final service = widget.diagnosticsService ?? ConnectionDiagnosticsService();
+      final report = await service.run(
+        nodes: allNodes.cast(),
+        loadedNodes: loadedNodes,
+        loadedStealth: loadedStealth,
+        loadedSource: directory.load?.url ?? directory.configuredUrl,
+        stealthMode: preferences.value.stealthMode,
+        regionalBypass: preferences.value.regionalBypass,
+      );
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _report = report;
+        _copied = true;
+      });
+      await Clipboard.setData(ClipboardData(text: report)).timeout(const Duration(seconds: 3));
+    } catch (error) {
+      debugPrint('Connection diagnostics failed: $error');
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _failed = true;
+      });
+    }
+  }
+
+  Future<void> _copyReport() async {
+    final report = _report;
+    if (report == null) return;
+    if (mounted) {
+      setState(() => _copied = true);
+    }
+    await Clipboard.setData(ClipboardData(text: report))
+        .timeout(const Duration(seconds: 3));
+  }
+
+  Widget _buildConnectionTestSection() {
+    final report = _report;
+    return MonoSection(
+      title: 'Connection Test',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GlassButton(
+            label: 'Run Connection Test & Copy Report',
+            icon: Icons.network_check_rounded,
+            variant: GlassButtonVariant.primary,
+            expand: true,
+            busy: _running,
+            onPressed: _running ? null : _runConnectionTest,
+          ),
+          if (_running) ...[
+            const SizedBox(height: 10),
+            VText(
+              'Running live 10-second connection test…',
+              style: AppTypography.ui(
+                11.5,
+                FontWeight.w400,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ] else if (_failed) ...[
+            const SizedBox(height: 10),
+            VText(
+              'Connection test failed — check network and retry.',
+              style: AppTypography.ui(
+                11.5,
+                FontWeight.w400,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+          if (report != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: GlassButton(
+                    label: _copied ? 'Copied' : 'Copy Report',
+                    icon: Icons.copy_rounded,
+                    expand: true,
+                    onPressed: _copyReport,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: GlassButton(
+                    label: 'Run Again',
+                    expand: true,
+                    onPressed: _running ? null : _runConnectionTest,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.glassTint.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.hairline),
+              ),
+              child: SelectableText(
+                report,
+                style: AppTypography.mono(size: 10.5, height: 1.35),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -75,6 +227,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildConnectionTestSection(),
             MonoSection(
               title: 'Engine',
               child: Column(
@@ -246,19 +399,10 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                     value: preferences.value.autoStealth ? 'On' : 'Off',
                   ),
                   _Row(
-                    label: 'Stealth Bypass',
-                    value: preferences.value.stealthMode == 'stealth'
-                        ? 'Stealth · Russia & Iran'
-                        : 'Auto',
-                  ),
-                  _Row(
-                    label: 'Regional Direct Bypass',
-                    value: switch (preferences.value.regionalBypass) {
-                      'ru' => 'Russia Direct',
-                      'ir' => 'Iran Direct',
-                      'lan' => 'Local LAN & Private',
-                      _ => 'Off',
-                    },
+                    label: 'Local domestic bypass',
+                    value: preferences.value.regionalBypass == 'auto'
+                        ? 'Auto'
+                        : 'Off',
                   ),
                   _Row(
                     label: 'App Firewall',

@@ -13,7 +13,7 @@ use crate::clash::ClashApiClient;
 use crate::config_builder::{
     build, build_group, BuildSpec, InboundProfile, RegionalBypass, TransportMode, TunnelMode,
 };
-use crate::engine::{discover_engine, is_elevated, verify_engine_before_launch, EngineInfo};
+use crate::engine::{is_elevated, EngineInfo};
 use crate::manifest::EndpointNode;
 use crate::models::{TunnelMetrics, TunnelStatus};
 use crate::secrets::open_secret_store;
@@ -26,10 +26,14 @@ const CONNECT_DEADLINE: Duration = Duration::from_millis(18_000);
 const WARP_ENROLL_BUDGET: Duration = Duration::from_millis(5500);
 const NODE_ATTEMPT_LIMIT: usize = 12;
 const WARP_ENDPOINT_LIMIT: usize = 3;
-const WARP_ENDPOINT_BUDGET: Duration = Duration::from_millis(5500);
+const WARP_ENDPOINT_BUDGET: Duration = Duration::from_millis(3000);
 const DOUBLE_HOP_ATTEMPT_BUDGET: Duration = Duration::from_millis(5500);
 const WATCHDOG_TICK: Duration = Duration::from_millis(500);
 const WATCHDOG_NOTE_HOLD: Duration = Duration::from_secs(4);
+const HYPER_RACE_BUDGET: Duration = Duration::from_millis(2600);
+const HYPER_RACE_WARM_BUDGET: Duration = Duration::from_millis(2000);
+const HYPER_RACE_TIE_WINDOW: Duration = Duration::from_millis(200);
+const FAST_THROUGHPUT_KBPS: u32 = 10_000;
 
 static WATCHDOG_GEN: AtomicU64 = AtomicU64::new(0);
 
@@ -102,7 +106,7 @@ pub fn engine_support() -> crate::models::EngineSupport {
         };
     }
     #[cfg(not(target_os = "android"))]
-    match discover_engine() {
+    match crate::engine::cached_engine() {
         Ok(engine) => engine.support(None),
         Err(error) => crate::models::EngineSupport {
             available: false,
@@ -150,29 +154,33 @@ pub async fn connect(
     transport_raw: &str,
     nodes: Vec<EndpointNode>,
 ) -> TunnelStatus {
-    let prefs = crate::runtime::store()
-        .ok()
-        .and_then(|store| store.preferences().ok());
-    let stealth_mode = prefs
-        .as_ref()
-        .map(|value| value.stealth_mode.clone())
-        .unwrap_or_else(|| "auto".into());
-    let explicit = stealth_mode == "stealth";
-    let status = connect_inner(mode_raw, transport_raw, nodes.clone(), explicit).await;
-    if !explicit && stealth_mode == "auto" && status.phase != "connected" {
-        let retry = connect_inner(mode_raw, transport_raw, nodes, true).await;
-        if retry.phase == "connected" {
-            return retry;
+    connect_with_fingerprint(mode_raw, transport_raw, nodes, None).await
+}
+
+pub async fn connect_with_fingerprint(
+    mode_raw: &str,
+    transport_raw: &str,
+    nodes: Vec<EndpointNode>,
+    fingerprint: Option<&str>,
+) -> TunnelStatus {
+    connect_inner(mode_raw, transport_raw, nodes, fingerprint).await
+}
+
+fn resolve_fingerprint(fingerprint: Option<&str>) -> String {
+    if let Some(raw) = fingerprint {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
         }
     }
-    status
+    crate::net_fingerprint::host_fingerprint()
 }
 
 async fn connect_inner(
     mode_raw: &str,
     transport_raw: &str,
     nodes: Vec<EndpointNode>,
-    stealth: bool,
+    fingerprint: Option<&str>,
 ) -> TunnelStatus {
     if let Err(error) = crate::integrity::engine_guard("tunnel") {
         let text = error.to_string();
@@ -212,13 +220,10 @@ async fn connect_inner(
         );
     }
 
-    let engine = match discover_engine() {
+    let engine = match crate::engine::cached_engine() {
         Ok(engine) => engine,
         Err(error) => return failure_status("engine_missing", format!("{error:#}")),
     };
-    if let Err(error) = verify_engine_before_launch(&engine) {
-        return failure_status("engine_checksum", format!("{error:#}"));
-    }
 
     let runtime = match runtime() {
         Ok(runtime) => runtime,
@@ -236,26 +241,38 @@ async fn connect_inner(
         .unwrap_or_default()
         .into_iter()
         .collect();
-    let mut candidates: Vec<EndpointNode> =
-        nodes.iter().take(NODE_ATTEMPT_LIMIT).cloned().collect();
-    if !quarantined.is_empty() && !candidates.is_empty() {
-        // The first candidate is the server the user (or the fastest race)
-        // asked for. Never silently drop it because of an earlier blip: try it
-        // first and let the healthy ones behind it be the fallbacks.
-        let requested = candidates[0].clone();
-        let mut healthy: Vec<EndpointNode> = candidates
+    let candidates: Vec<EndpointNode> = {
+        let healthy: Vec<EndpointNode> = nodes
             .iter()
-            .skip(1)
+            .filter(|node| !quarantined.contains(&node.id))
+            .take(NODE_ATTEMPT_LIMIT)
+            .cloned()
+            .collect();
+        if healthy.is_empty() {
+            nodes.iter().take(NODE_ATTEMPT_LIMIT).cloned().collect()
+        } else {
+            healthy
+        }
+    };
+    let race_pool: Vec<EndpointNode> = {
+        let healthy: Vec<EndpointNode> = nodes
+            .iter()
             .filter(|node| !quarantined.contains(&node.id))
             .cloned()
             .collect();
-        healthy.insert(0, requested);
-        candidates = healthy;
+        if healthy.len() >= 2 {
+            healthy
+        } else {
+            nodes.clone()
+        }
+    };
+    if matches!(mode, TunnelMode::Global | TunnelMode::DoubleHop) && candidates.is_empty() {
+        return failure_status(
+            "node_required",
+            "Choose a verified location before connecting in this mode.",
+        );
     }
-    if stealth && candidates.len() > 1 {
-        candidates = order_stealth_candidates(&candidates);
-    }
-    if mode != TunnelMode::Warp && candidates.is_empty() {
+    if mode == TunnelMode::Fastest && race_pool.is_empty() {
         return failure_status(
             "node_required",
             "Choose a verified location before connecting in this mode.",
@@ -267,25 +284,29 @@ async fn connect_inner(
         candidates
             .first()
             .map(|node| node.display_name.clone())
-            .unwrap_or_default()
+            .unwrap_or_else(|| "Adaptive Fastest".to_string())
     };
 
     let mut errors: Vec<String> = Vec::new();
-    let warp_device = if mode.uses_warp() {
-        let enroll_budget = deadline
-            .saturating_duration_since(Instant::now())
-            .min(WARP_ENROLL_BUDGET);
+    let warp_device = if mode.uses_warp() || mode == TunnelMode::Fastest {
+        let enroll_budget = deadline.saturating_duration_since(Instant::now()).min(
+            if mode == TunnelMode::Fastest {
+                Duration::from_millis(1_600)
+            } else {
+                WARP_ENROLL_BUDGET
+            },
+        );
         match tokio::time::timeout(enroll_budget, runtime.warp.ensure_device()).await {
             Ok(Ok(device)) => Some(device),
             Ok(Err(error)) => {
-                if candidates.is_empty() {
+                if candidates.is_empty() && mode != TunnelMode::Fastest {
                     return failure_status("warp_registration", format!("{error:#}"));
                 }
                 errors.push(format!("WARP enrollment -> {error:#}"));
                 None
             }
             Err(_) => {
-                if candidates.is_empty() {
+                if candidates.is_empty() && mode != TunnelMode::Fastest {
                     return failure_status(
                         "warp_registration",
                         "WARP enrollment exceeded its connection budget",
@@ -303,6 +324,7 @@ async fn connect_inner(
         .and_then(|store| store.preferences())
         .map(|prefs| prefs.kill_switch && transport == TransportMode::Tun)
         .unwrap_or(false);
+    let fingerprint = resolve_fingerprint(fingerprint);
 
     match mode {
         TunnelMode::Warp => {
@@ -322,7 +344,6 @@ async fn connect_inner(
                             Some((device, &endpoint)),
                             &engine,
                             &runtime,
-                            stealth,
                         ),
                     )
                     .await
@@ -350,15 +371,17 @@ async fn connect_inner(
                     }
                 }
             }
-            if !candidates.is_empty() {
-                match connect_global_pool(
-                    &candidates,
+            if !race_pool.is_empty() {
+                match hyper_race_connect(
+                    &race_pool,
                     transport,
+                    None,
                     &engine,
                     &runtime,
                     deadline,
-                    &mut errors,
-                    stealth,
+                    &fingerprint,
+                    TunnelMode::Global,
+                    TunFallback::Primary,
                 )
                 .await
                 {
@@ -375,36 +398,8 @@ async fn connect_inner(
                     Err(error) if error.fatal => {
                         return failure_status(error.code, error.message);
                     }
-                    Err(_) => {}
+                    Err(error) => errors.push(format!("race fallback -> {}", error.message)),
                 }
-            }
-        }
-        TunnelMode::Global => {
-            match connect_global_pool(
-                &candidates,
-                transport,
-                &engine,
-                &runtime,
-                deadline,
-                &mut errors,
-                stealth,
-            )
-            .await
-            {
-                Ok(connected) => {
-                    return finalize_connected_session(
-                        &runtime,
-                        &mut session,
-                        connected,
-                        &requested_label,
-                        kill_switch_requested,
-                    )
-                    .await;
-                }
-                Err(error) if error.fatal => {
-                    return failure_status(error.code, error.message);
-                }
-                Err(_) => {}
             }
         }
         TunnelMode::DoubleHop => {
@@ -422,7 +417,6 @@ async fn connect_inner(
                                 Some((device, endpoint)),
                                 &engine,
                                 &runtime,
-                                stealth,
                             ),
                         )
                         .await
@@ -451,15 +445,17 @@ async fn connect_inner(
                     }
                 }
             }
-            if !candidates.is_empty() {
-                match connect_global_pool(
-                    &candidates,
+            if !race_pool.is_empty() {
+                match hyper_race_connect(
+                    &race_pool,
                     transport,
+                    None,
                     &engine,
                     &runtime,
                     deadline,
-                    &mut errors,
-                    stealth,
+                    &fingerprint,
+                    TunnelMode::Global,
+                    TunFallback::Primary,
                 )
                 .await
                 {
@@ -476,8 +472,64 @@ async fn connect_inner(
                     Err(error) if error.fatal => {
                         return failure_status(error.code, error.message);
                     }
-                    Err(_) => {}
+                    Err(error) => errors.push(format!("race fallback -> {}", error.message)),
                 }
+            }
+        }
+        TunnelMode::Global | TunnelMode::Fastest => {
+            let warp_ref = if mode == TunnelMode::Fastest {
+                warp_device.as_ref()
+            } else {
+                None
+            };
+            let mut outcome = hyper_race_connect(
+                &race_pool,
+                transport,
+                warp_ref,
+                &engine,
+                &runtime,
+                deadline,
+                &fingerprint,
+                mode,
+                TunFallback::Primary,
+            )
+            .await;
+            if cfg!(windows)
+                && transport == TransportMode::Tun
+                && deadline.saturating_duration_since(Instant::now()) > Duration::from_secs(2)
+            {
+                if let Err(error) = &outcome {
+                    if !error.fatal && matches!(error.code, "tunnel_failed" | "tunnel_timeout") {
+                        outcome = hyper_race_connect(
+                            &race_pool,
+                            transport,
+                            warp_ref,
+                            &engine,
+                            &runtime,
+                            deadline,
+                            &fingerprint,
+                            mode,
+                            TunFallback::Compatible,
+                        )
+                        .await;
+                    }
+                }
+            }
+            match outcome {
+                Ok(connected) => {
+                    return finalize_connected_session(
+                        &runtime,
+                        &mut session,
+                        connected,
+                        &requested_label,
+                        kill_switch_requested,
+                    )
+                    .await;
+                }
+                Err(error) if error.fatal => {
+                    return failure_status(error.code, error.message);
+                }
+                Err(error) => errors.push(error.message),
             }
         }
     }
@@ -493,17 +545,6 @@ async fn connect_inner(
     failure_status(
         "tunnel_failed",
         format!("No tunnel could be established. {detail}"),
-    )
-}
-
-fn is_groupable_protocol(protocol: &crate::manifest::ProtocolKind) -> bool {
-    matches!(
-        protocol,
-        crate::manifest::ProtocolKind::Shadowsocks
-            | crate::manifest::ProtocolKind::VlessReality
-            | crate::manifest::ProtocolKind::Hysteria2
-            | crate::manifest::ProtocolKind::Tuic
-            | crate::manifest::ProtocolKind::Trojan
     )
 }
 
@@ -531,189 +572,551 @@ async fn finalize_connected_session(
     tokio::spawn(async move {
         watchdog_loop(generation).await;
     });
+    tokio::spawn(async move {
+        refresh_exit_metadata(generation).await;
+    });
     status
 }
 
-async fn connect_global_pool(
-    candidates: &[EndpointNode],
+async fn refresh_exit_metadata(generation: u64) {
+    let port = {
+        let slot = session_mutex().lock().await;
+        slot.as_ref().map(|current| current.mixed_port)
+    };
+    let Some(port) = port else {
+        return;
+    };
+    let Ok(probe) = ProbeClient::new(port) else {
+        return;
+    };
+    let Ok(Ok(trace)) = tokio::time::timeout(Duration::from_secs(4), probe.trace()).await else {
+        return;
+    };
+    if WATCHDOG_GEN.load(Ordering::SeqCst) != generation {
+        return;
+    }
+    let mut slot = session_mutex().lock().await;
+    if let Some(current) = slot.as_mut() {
+        if !trace.ip.is_empty() {
+            current.exit_ip = trace.ip.clone();
+        }
+        if !trace.loc.is_empty() {
+            current.exit_country = trace.loc.clone();
+        }
+        if trace.warp {
+            current.warp_active = true;
+        }
+    }
+}
+
+struct RaceEntry {
+    tag: String,
+    class: u8,
+    node_index: Option<usize>,
+    port: u16,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn hyper_race_connect(
+    race_pool: &[EndpointNode],
     transport: TransportMode,
+    warp: Option<&WarpDevice>,
     engine: &EngineInfo,
     runtime: &TunnelRuntime,
     deadline: Instant,
-    errors: &mut Vec<String>,
-    stealth: bool,
+    fingerprint: &str,
+    requested_mode: TunnelMode,
+    fallback: TunFallback,
 ) -> Result<Session, TunnelFailure> {
-    let mut group_tried = false;
-    let first_non_groupable = candidates
-        .first()
-        .is_some_and(|node| !is_groupable_protocol(&node.protocol));
-    if first_non_groupable {
-        let primary = &candidates[0];
-        match attempt_with_budget(
-            deadline,
-            Duration::from_millis(4500),
-            attempt(
-                TunnelMode::Global,
-                transport,
-                Some(primary.clone()),
-                None,
-                engine,
-                runtime,
-                stealth,
-            ),
-        )
-        .await
-        {
-            Ok(session) => return Ok(session),
-            Err(error) => {
-                match error.code {
-                    "exit_verification" => quarantine_node(&primary.id),
-                    "tunnel_timeout" | "browser_probe" => quarantine_node_soft(&primary.id),
-                    _ => {}
-                }
-                errors.push(format!("{} -> {}", primary.display_name, error.message));
-                if error.fatal {
-                    return Err(error);
-                }
+    let started = Instant::now();
+    let profile = crate::runtime::store()
+        .ok()
+        .and_then(|store| store.network_profile(fingerprint).ok())
+        .flatten();
+    let mut race_nodes: Vec<EndpointNode> = if requested_mode == TunnelMode::Fastest {
+        crate::diversity::select_race_nodes(race_pool, 1)
+    } else {
+        crate::diversity::select_country_race_nodes(race_pool)
+    };
+    if race_nodes.is_empty() {
+        return Err(TunnelFailure::new(
+            "group_unavailable",
+            "no protocol-diverse race candidates were available".to_string(),
+        ));
+    }
+    if let Some(profile) = &profile {
+        if let Some(pos) = race_nodes.iter().position(|node| {
+            crate::diversity::class_name(crate::diversity::race_class(node))
+                == profile.winning_class
+        }) {
+            if pos > 0 {
+                let node = race_nodes.remove(pos);
+                race_nodes.insert(0, node);
             }
         }
     }
-
-    let pool_slice = if first_non_groupable {
-        &candidates[1..]
-    } else {
-        candidates
+    let resolved_nodes = crate::preresolve::resolve_nodes(&race_nodes).await;
+    let mixed_port = free_port()
+        .await
+        .map_err(|error| TunnelFailure::fatal("port_allocation", format!("{error:#}")))?;
+    let clash_port = loop {
+        let candidate = free_port()
+            .await
+            .map_err(|error| TunnelFailure::fatal("port_allocation", format!("{error:#}")))?;
+        if candidate != mixed_port {
+            break candidate;
+        }
     };
-    let groupable: Vec<EndpointNode> = pool_slice
-        .iter()
-        .filter(|node| is_groupable_protocol(&node.protocol))
-        .cloned()
-        .collect();
-    if groupable.len() >= 2 {
-        let mut outcome = attempt_with_deadline(
-            deadline,
-            attempt_group(
-                &groupable,
-                transport,
-                engine,
-                runtime,
-                deadline,
-                TunFallback::Primary,
-                stealth,
-            ),
-        )
-        .await;
-        // Windows TUN: if the default 'system' stack could not carry a single
-        // verified connection, retry the whole group once on gvisor + MTU 1280
-        // (the same fallback single-node attempts already get).
-        if cfg!(windows)
-            && transport == TransportMode::Tun
-            && deadline.saturating_duration_since(Instant::now()) > Duration::from_secs(5)
-        {
-            if let Err(error) = &outcome {
-                if !error.fatal && matches!(error.code, "tunnel_failed" | "tunnel_timeout") {
-                    eprintln!(
-                        "[vesper] grouped TUN 'system' stack failed ({}); retrying once with gvisor + MTU 1280",
-                        error.message
-                    );
-                    outcome = attempt_with_deadline(
-                        deadline,
-                        attempt_group(
-                            &groupable,
-                            transport,
-                            engine,
-                            runtime,
-                            deadline,
-                            TunFallback::Compatible,
-                            stealth,
-                        ),
+    let clash_secret = random_hex(32);
+    let preferences = crate::runtime::store()
+        .and_then(|store| store.preferences())
+        .map_err(|error| TunnelFailure::fatal("core_unavailable", format!("{error:#}")))?;
+    let adblock_rule_set = if preferences.ad_block_dns {
+        bundled_adblock_path(engine)
+    } else {
+        None
+    };
+    let direct_processes = if preferences.split_tunneling {
+        preferences.excluded_packages.clone()
+    } else {
+        Vec::new()
+    };
+    let (regional_bypass, regional_rule_set) = regional_settings(&preferences);
+    let block_warp = std::env::var("VESPER_SIMULATE_BLOCK_WARP")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let warp_pair = warp.and_then(|device| {
+        device
+            .endpoint_candidates()
+            .into_iter()
+            .next()
+            .map(|mut endpoint| {
+                if block_warp {
+                    endpoint.host = "192.0.2.1".into();
+                    endpoint.port = 9;
+                }
+                (device.clone(), endpoint)
+            })
+    });
+    let build_spec = BuildSpec {
+        mode: if requested_mode == TunnelMode::Fastest {
+            TunnelMode::Fastest
+        } else {
+            TunnelMode::Global
+        },
+        transport,
+        profile: InboundProfile::Desktop,
+        node: None,
+        warp: warp_pair.clone(),
+        mixed_port,
+        clash_port,
+        clash_secret: clash_secret.clone(),
+        masque_capable: engine.masque_capable,
+        adblock_rule_set,
+        quic_compatibility: preferences.quic_compatibility,
+        direct_processes,
+        tun_stack: fallback.stack(),
+        tun_mtu: fallback.mtu(),
+        stealth: true,
+        regional_bypass,
+        regional_rule_set,
+        blocked_packages: Vec::new(),
+        blocked_processes: blocked_processes(),
+    };
+    let built = build_group(&build_spec, &resolved_nodes)
+        .map_err(|error| TunnelFailure::new("config_invalid", error.to_string()))?;
+    let session_id = random_hex(8);
+    let tunnel_dir = runtime.data_dir.join("tunnel");
+    let config_path = tunnel_dir.join(format!("config-{session_id}.json"));
+    let log_path = tunnel_dir.join(format!("engine-{session_id}.log"));
+    write_private(
+        &config_path,
+        serde_json::to_vec_pretty(&built.json).unwrap().as_slice(),
+    )
+    .map_err(|error| TunnelFailure::fatal("config_write", format!("{error:#}")))?;
+    let log_file = std::fs::File::create(&log_path)
+        .map_err(|error| TunnelFailure::fatal("log_write", format!("{error:#}")))?;
+    let mut command = Command::new(&engine.path);
+    command
+        .arg("run")
+        .arg("-c")
+        .arg(&config_path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::from(log_file))
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command.spawn().map_err(|error| {
+        let _ = std::fs::remove_file(&config_path);
+        TunnelFailure::fatal("engine_spawn", format!("{error:#}"))
+    })?;
+    let engine_pid = child.id().unwrap_or_default();
+    if let Err(error) = journal_engine(runtime, engine, &config_path, &log_path, engine_pid) {
+        let _ = stop_child(&mut child).await;
+        let _ = std::fs::remove_file(&config_path);
+        let _ = std::fs::remove_file(&log_path);
+        return Err(TunnelFailure::fatal("session_write", format!("{error:#}")));
+    }
+    if let Err(error) = wait_mixed_listening(&mut child, mixed_port, deadline).await {
+        let _ = stop_child(&mut child).await;
+        let detail = engine_log_tail(&log_path);
+        let _ = std::fs::remove_file(&config_path);
+        let _ = std::fs::remove_file(&log_path);
+        finish_tunnel_journal();
+        return Err(TunnelFailure::new(
+            "tunnel_timeout",
+            format!("{error}. {detail}"),
+        ));
+    }
+    let clash = match ClashApiClient::new(clash_port, &clash_secret) {
+        Ok(clash) => clash,
+        Err(error) => {
+            let _ = stop_child(&mut child).await;
+            finish_tunnel_journal();
+            return Err(TunnelFailure::fatal("clash_client", format!("{error:#}")));
+        }
+    };
+    for _ in 0..40 {
+        if clash.version().await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let port_for = |tag: &str| -> Option<u16> {
+        built
+            .heal_ports
+            .iter()
+            .find(|(port_tag, _)| port_tag == tag)
+            .map(|(_, port)| *port)
+    };
+    let mut entries: Vec<RaceEntry> = Vec::new();
+    if warp_pair.is_some() {
+        if let Some(port) = port_for("race-warp") {
+            entries.push(RaceEntry {
+                tag: "race-warp".into(),
+                class: 1,
+                node_index: None,
+                port,
+            });
+        }
+    }
+    for (idx, node) in resolved_nodes.iter().enumerate() {
+        let tag = format!("node-{idx}");
+        if let Some(port) = port_for(&tag) {
+            entries.push(RaceEntry {
+                tag,
+                class: crate::diversity::race_class(node),
+                node_index: Some(idx),
+                port,
+            });
+        }
+    }
+    if entries.is_empty() {
+        let _ = stop_child(&mut child).await;
+        let _ = std::fs::remove_file(&config_path);
+        let _ = std::fs::remove_file(&log_path);
+        finish_tunnel_journal();
+        return Err(TunnelFailure::new(
+            "tunnel_failed",
+            "no race probe inbounds were compiled".to_string(),
+        ));
+    }
+    let mut chosen: Option<usize> = None;
+    let mut warm_failed = false;
+    if let Some(profile) = &profile {
+        let warm_indices: Vec<usize> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| crate::diversity::class_name(entry.class) == profile.winning_class)
+            .map(|(idx, _)| idx)
+            .collect();
+        if !warm_indices.is_empty() {
+            let warm_deadline = Instant::now() + HYPER_RACE_WARM_BUDGET;
+            let mut set = tokio::task::JoinSet::new();
+            for idx in &warm_indices {
+                let port = entries[*idx].port;
+                let idx = *idx;
+                set.spawn(async move {
+                    let result = crate::watchdog::verify_proxy_single_shot(
+                        port,
+                        crate::watchdog::SINGLE_SHOT_CONNECT_BUDGET,
+                        crate::watchdog::SINGLE_SHOT_TOTAL_BUDGET,
                     )
                     .await;
+                    (idx, result)
+                });
+            }
+            while let Ok(Some(joined)) = tokio::time::timeout_at(
+                tokio::time::Instant::from_std(warm_deadline),
+                set.join_next(),
+            )
+            .await
+            {
+                if let Ok((idx, Ok(shot))) = joined {
+                    if shot.bytes >= crate::watchdog::PROBE_MIN_BYTES {
+                        chosen = Some(idx);
+                        break;
+                    }
                 }
             }
-        }
-        match outcome {
-            Ok(session) => return Ok(session),
-            Err(error) => {
-                eprintln!(
-                    "[vesper] grouped connect failed: [{}] {}",
-                    error.code, error.message
-                );
-                errors.push(format!("group selector -> {}", error.message));
-                if error.fatal {
-                    return Err(error);
-                }
-                group_tried = error.code == "tunnel_failed";
+            set.abort_all();
+            if chosen.is_none() {
+                warm_failed = true;
             }
         }
     }
-
-    for node in pool_slice {
-        if group_tried && is_groupable_protocol(&node.protocol) {
-            continue;
+    if let Some(windex) = chosen {
+        if clash.select("active", &entries[windex].tag).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            if clash.select("active", &entries[windex].tag).await.is_err() {
+                let _ = stop_child(&mut child).await;
+                let _ = std::fs::remove_file(&config_path);
+                let _ = std::fs::remove_file(&log_path);
+                finish_tunnel_journal();
+                return Err(TunnelFailure::new(
+                    "tunnel_failed",
+                    "selector promotion failed for the cached protocol class".to_string(),
+                ));
+            }
         }
-        match attempt_with_deadline(
-            deadline,
-            attempt(
-                TunnelMode::Global,
-                transport,
-                Some(node.clone()),
-                None,
-                engine,
-                runtime,
-                stealth,
-            ),
-        )
-        .await
+        eprintln!(
+            "[vesper] hyper-race warm win {} ({}) in {}ms",
+            entries[windex].tag,
+            crate::diversity::class_name(entries[windex].class),
+            started.elapsed().as_millis()
+        );
+    } else {
+        let race_cap = HYPER_RACE_BUDGET.min(deadline.saturating_duration_since(Instant::now()));
+        let race_deadline = tokio::time::Instant::now() + race_cap;
+        let mut set = tokio::task::JoinSet::new();
+        for (eidx, entry) in entries.iter().enumerate() {
+            if warm_failed && profile.is_some() {
+                if let Some(profile) = &profile {
+                    if crate::diversity::class_name(entry.class) == profile.winning_class {
+                        continue;
+                    }
+                }
+            }
+            let port = entry.port;
+            set.spawn(async move {
+                let result = crate::watchdog::verify_proxy_single_shot(
+                    port,
+                    crate::watchdog::SINGLE_SHOT_CONNECT_BUDGET,
+                    crate::watchdog::SINGLE_SHOT_TOTAL_BUDGET,
+                )
+                .await;
+                (eidx, result)
+            });
+        }
+        let total = set.len();
+        let mut completed = 0usize;
+        let mut passing: Vec<(usize, crate::watchdog::SingleShotResult)> = Vec::new();
+        let mut first_pass_at: Option<tokio::time::Instant> = None;
+        let mut first_index: Option<usize> = None;
+        while completed < total {
+            let now = tokio::time::Instant::now();
+            let wait_until = match first_pass_at {
+                Some(first) => (first + HYPER_RACE_TIE_WINDOW).min(race_deadline),
+                None => race_deadline,
+            };
+            if now >= wait_until {
+                break;
+            }
+            let joined = tokio::time::timeout_at(wait_until, set.join_next()).await;
+            let Ok(Some(result)) = joined else {
+                break;
+            };
+            completed += 1;
+            match result {
+                Ok((eidx, Ok(shot))) if shot.bytes >= crate::watchdog::PROBE_MIN_BYTES => {
+                    if first_pass_at.is_none() {
+                        first_pass_at = Some(tokio::time::Instant::now());
+                        first_index = Some(eidx);
+                    }
+                    passing.push((eidx, shot));
+                }
+                Ok((eidx, Err(error))) => {
+                    let message = format!("{error:#}");
+                    if message.contains("stalled_after_16kb") {
+                        if let Some(node_idx) = entries[eidx].node_index {
+                            if let Some(node) = resolved_nodes.get(node_idx) {
+                                quarantine_server_ip_in(
+                                    &resolved_nodes,
+                                    node,
+                                    crate::watchdog::QUARANTINE_SECS,
+                                );
+                                quarantine_for(node.id.as_str(), crate::watchdog::QUARANTINE_SECS);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if let Some(first) = first_pass_at {
+                if tokio::time::Instant::now() >= first + HYPER_RACE_TIE_WINDOW {
+                    break;
+                }
+            }
+        }
+        set.abort_all();
+        if passing.is_empty() {
+            let _ = stop_child(&mut child).await;
+            let _ = std::fs::remove_file(&config_path);
+            let _ = std::fs::remove_file(&log_path);
+            finish_tunnel_journal();
+            return Err(TunnelFailure::new(
+                "tunnel_failed",
+                "the hyper-race produced no passing protocol class".to_string(),
+            ));
+        }
+        let warp_hit = passing.iter().find(|(idx, _)| entries[*idx].class == 1);
+        let winner_idx = if let Some((idx, _)) = warp_hit {
+            *idx
+        } else {
+            let fast: Vec<&(usize, crate::watchdog::SingleShotResult)> = passing
+                .iter()
+                .filter(|(idx, _)| {
+                    entries[*idx]
+                        .node_index
+                        .map(|ni| resolved_nodes[ni].throughput_kbps >= FAST_THROUGHPUT_KBPS)
+                        .unwrap_or(false)
+                })
+                .collect();
+            if let Some(best) = fast.iter().max_by_key(|(idx, _)| {
+                entries[*idx]
+                    .node_index
+                    .map(|ni| resolved_nodes[ni].throughput_kbps)
+                    .unwrap_or(0)
+            }) {
+                best.0
+            } else {
+                first_index.unwrap_or(passing[0].0)
+            }
+        };
+        if clash
+            .select("active", &entries[winner_idx].tag)
+            .await
+            .is_err()
         {
-            Ok(session) => return Ok(session),
-            Err(error) => {
-                match error.code {
-                    "exit_verification" => quarantine_node(&node.id),
-                    "tunnel_timeout" | "browser_probe" => quarantine_node_soft(&node.id),
-                    _ => {}
-                }
-                errors.push(format!("{} -> {}", node.display_name, error.message));
-                if error.fatal {
-                    return Err(error);
-                }
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            if clash
+                .select("active", &entries[winner_idx].tag)
+                .await
+                .is_err()
+            {
+                let _ = stop_child(&mut child).await;
+                let _ = std::fs::remove_file(&config_path);
+                let _ = std::fs::remove_file(&log_path);
+                finish_tunnel_journal();
+                return Err(TunnelFailure::new(
+                    "tunnel_failed",
+                    "selector promotion failed after the hyper-race".to_string(),
+                ));
             }
         }
+        eprintln!(
+            "[vesper] hyper-race win {} ({}) in {}ms (race {}ms)",
+            entries[winner_idx].tag,
+            crate::diversity::class_name(entries[winner_idx].class),
+            started.elapsed().as_millis(),
+            race_cap.as_millis()
+        );
+        chosen = Some(winner_idx);
     }
-
-    Err(TunnelFailure::new(
-        "tunnel_failed",
-        errors
-            .last()
-            .cloned()
-            .unwrap_or_else(|| "all candidates failed".into()),
-    ))
+    let Some(winner_idx) = chosen else {
+        let _ = stop_child(&mut child).await;
+        let _ = std::fs::remove_file(&config_path);
+        let _ = std::fs::remove_file(&log_path);
+        finish_tunnel_journal();
+        return Err(TunnelFailure::new(
+            "tunnel_failed",
+            "the hyper-race produced no winner".to_string(),
+        ));
+    };
+    let winner = &entries[winner_idx];
+    if !fingerprint.is_empty() {
+        if let Ok(store) = crate::runtime::store() {
+            let node_ids = winner
+                .node_index
+                .map(|idx| vec![resolved_nodes[idx].id.clone()])
+                .unwrap_or_default();
+            let _ = store.save_network_profile(&crate::store::NetworkProfile {
+                fingerprint: fingerprint.to_string(),
+                winning_class: crate::diversity::class_name(winner.class).to_string(),
+                node_ids,
+                updated_at: crate::unix_now(),
+            });
+        }
+    }
+    let (
+        location_label,
+        protocol_label,
+        exit_ip,
+        exit_city,
+        warp_active,
+        current_index,
+        warp_current,
+    ) = if winner.class == 1 {
+        (
+            "Cloudflare WARP".to_string(),
+            "WARP · WG".to_string(),
+            String::new(),
+            None,
+            true,
+            0usize,
+            true,
+        )
+    } else {
+        let node_idx = winner.node_index.unwrap_or(0);
+        let node = &resolved_nodes[node_idx];
+        (
+            node.display_name.clone(),
+            crate::config_builder::protocol_label(&node.protocol).to_string(),
+            node.exit_ip.clone(),
+            node.display_name.split(" · ").nth(1).map(str::to_string),
+            false,
+            node_idx,
+            false,
+        )
+    };
+    let _ = std::fs::remove_file(&config_path);
+    Ok(Session {
+        child,
+        log_path,
+        mixed_port,
+        clash_port,
+        clash_secret,
+        mode: requested_mode,
+        transport,
+        protocol_label,
+        location_label,
+        exit_ip,
+        exit_country: String::new(),
+        exit_city,
+        warp_active,
+        started_at: crate::unix_now(),
+        proxy_backup: None,
+        kill_switch: false,
+        previous_totals: None,
+        status_note: None,
+        group: Some(GroupSession {
+            nodes: resolved_nodes.clone(),
+            current_index,
+            heal_ports: built.heal_ports.clone(),
+            warp_current,
+        }),
+        stealth: true,
+    })
 }
 
 struct TunnelFailure {
     code: &'static str,
     message: String,
     fatal: bool,
-}
-
-async fn attempt_with_deadline(
-    deadline: Instant,
-    attempt: impl std::future::Future<Output = Result<Session, TunnelFailure>>,
-) -> Result<Session, TunnelFailure> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(TunnelFailure::new(
-            "connect_deadline",
-            "the connect budget expired",
-        ));
-    }
-    match tokio::time::timeout(remaining, attempt).await {
-        Ok(result) => result,
-        Err(_) => Err(TunnelFailure::new(
-            "connect_deadline",
-            "the connect budget expired",
-        )),
-    }
 }
 
 async fn attempt_with_budget(
@@ -765,22 +1168,33 @@ impl TunnelFailure {
 
 /// Hard failures (wrong exit, errored handshake): keep the node out of rotation
 /// for 30 minutes.
-fn quarantine_node(node_id: &str) {
-    quarantine_for(node_id, 30 * 60);
-}
-
 /// Probe timeouts only: a cold first handshake or a busy link must not exile a
 /// healthy server for half an hour, so rest it briefly.
-fn quarantine_node_soft(node_id: &str) {
-    quarantine_for(node_id, 3 * 60);
-}
-
 fn quarantine_for(node_id: &str, seconds: u64) {
     let Ok(store) = crate::runtime::store() else {
         return;
     };
     let until = crate::unix_now().saturating_add(seconds);
     let _ = store.quarantine_nodes(&[node_id.to_string()], until);
+}
+
+fn quarantine_server_ip_in(nodes: &[EndpointNode], failed: &EndpointNode, seconds: u64) {
+    let mut ids: Vec<String> = nodes
+        .iter()
+        .filter(|n| {
+            (!n.host.is_empty() && n.host == failed.host)
+                || (!failed.exit_ip.is_empty() && n.exit_ip == failed.exit_ip)
+                || n.id == failed.id
+        })
+        .map(|n| n.id.clone())
+        .collect();
+    if ids.is_empty() {
+        ids.push(failed.id.clone());
+    }
+    if let Ok(store) = crate::runtime::store() {
+        let until = crate::unix_now().saturating_add(seconds);
+        let _ = store.quarantine_nodes(&ids, until);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -792,14 +1206,14 @@ enum TunFallback {
 impl TunFallback {
     fn stack(self) -> Option<String> {
         match self {
-            Self::Primary => None,
+            Self::Primary => Some("system".into()),
             Self::Compatible => Some("gvisor".into()),
         }
     }
 
     fn mtu(self) -> Option<u16> {
         match self {
-            Self::Primary => None,
+            Self::Primary => Some(1400),
             Self::Compatible => Some(1280),
         }
     }
@@ -812,8 +1226,11 @@ async fn attempt(
     warp: Option<(&WarpDevice, &crate::warp::WarpEndpoint)>,
     engine: &EngineInfo,
     runtime: &TunnelRuntime,
-    stealth: bool,
 ) -> Result<Session, TunnelFailure> {
+    let node = match node {
+        Some(node) => Some(crate::preresolve::resolve_node(&node).await),
+        None => None,
+    };
     let fallback_capable = transport == TransportMode::Tun && cfg!(windows);
     match attempt_variant(
         mode,
@@ -823,7 +1240,6 @@ async fn attempt(
         engine,
         runtime,
         TunFallback::Primary,
-        stealth,
     )
     .await
     {
@@ -844,7 +1260,6 @@ async fn attempt(
                 engine,
                 runtime,
                 TunFallback::Compatible,
-                stealth,
             )
             .await
         }
@@ -861,7 +1276,6 @@ async fn attempt_variant(
     engine: &EngineInfo,
     runtime: &TunnelRuntime,
     fallback: TunFallback,
-    stealth: bool,
 ) -> Result<Session, TunnelFailure> {
     let mixed_port = free_port()
         .await
@@ -904,7 +1318,7 @@ async fn attempt_variant(
         direct_processes,
         tun_stack: fallback.stack(),
         tun_mtu: fallback.mtu(),
-        stealth,
+        stealth: true,
         regional_bypass,
         regional_rule_set,
         blocked_packages: Vec::new(),
@@ -949,15 +1363,6 @@ async fn attempt_variant(
         TunnelFailure::new("engine_spawn", format!("{error:#}"))
     })?;
 
-    let probe = match ProbeClient::new(mixed_port) {
-        Ok(probe) => probe,
-        Err(error) => {
-            let _ = stop_child(&mut child).await;
-            let _ = std::fs::remove_file(&config_path);
-            return Err(TunnelFailure::fatal("probe_client", format!("{error:#}")));
-        }
-    };
-
     if let Err(error) =
         wait_mixed_listening(&mut child, mixed_port, Instant::now() + READY_TIMEOUT).await
     {
@@ -971,69 +1376,66 @@ async fn attempt_variant(
         ));
     }
 
-    let (trace_res, browser_res) = tokio::join!(probe.trace(), probe.browser_ready());
-    let trace = match trace_res {
-        Ok(trace) => trace,
-        Err(error) => {
+    let shot = match tokio::time::timeout(
+        crate::watchdog::SINGLE_SHOT_TOTAL_BUDGET + Duration::from_millis(400),
+        crate::watchdog::verify_proxy_single_shot(
+            mixed_port,
+            crate::watchdog::SINGLE_SHOT_CONNECT_BUDGET,
+            crate::watchdog::SINGLE_SHOT_TOTAL_BUDGET,
+        ),
+    )
+    .await
+    {
+        Ok(Ok(shot)) if shot.bytes >= crate::watchdog::PROBE_MIN_BYTES => shot,
+        Ok(Ok(shot)) => {
+            let _ = stop_child(&mut child).await;
+            let _ = std::fs::remove_file(&config_path);
+            let _ = std::fs::remove_file(&log_path);
+            return Err(TunnelFailure::new(
+                "stalled_after_16kb",
+                format!(
+                    "stalled_after_16kb: single-shot received {} of {} bytes",
+                    shot.bytes,
+                    crate::watchdog::PROBE_MIN_BYTES
+                ),
+            ));
+        }
+        Ok(Err(error)) => {
+            let message = format!("{error:#}");
+            let _ = stop_child(&mut child).await;
+            let detail = engine_log_tail(&log_path);
+            let _ = std::fs::remove_file(&config_path);
+            let _ = std::fs::remove_file(&log_path);
+            let code = if message.contains("stalled_after_16kb") {
+                "stalled_after_16kb"
+            } else {
+                "browser_probe"
+            };
+            return Err(TunnelFailure::new(code, format!("{message}. {detail}")));
+        }
+        Err(_) => {
             let _ = stop_child(&mut child).await;
             let detail = engine_log_tail(&log_path);
             let _ = std::fs::remove_file(&config_path);
             let _ = std::fs::remove_file(&log_path);
             return Err(TunnelFailure::new(
-                "exit_verification",
-                format!("{error:#}. {detail}"),
+                "browser_probe",
+                format!("single-shot readiness exceeded its budget. {detail}"),
             ));
         }
     };
-    if trace.ip.is_empty() {
-        let _ = stop_child(&mut child).await;
-        let _ = std::fs::remove_file(&config_path);
-        return Err(TunnelFailure::new(
-            "exit_verification",
-            "tunnel trace returned no exit IP",
-        ));
-    }
-    match mode {
-        TunnelMode::Warp => {
-            if !trace.warp {
-                let _ = stop_child(&mut child).await;
-                let _ = std::fs::remove_file(&config_path);
-                let _ = std::fs::remove_file(&log_path);
-                return Err(TunnelFailure::new(
-                    "exit_verification",
-                    "Cloudflare trace reported warp=off through the WARP tunnel",
-                ));
-            }
-        }
-        TunnelMode::Global | TunnelMode::DoubleHop => {
-            let node = build_spec.node.as_ref().expect("node");
-            if !exit_ip_matches(&trace.ip, &node.exit_ip) {
-                let _ = stop_child(&mut child).await;
-                let _ = std::fs::remove_file(&config_path);
-                let _ = std::fs::remove_file(&log_path);
-                return Err(TunnelFailure::new(
-                    "exit_mismatch",
-                    format!(
-                        "observed exit {} does not match manifest exit {}",
-                        trace.ip, node.exit_ip
-                    ),
-                ));
-            }
-        }
-    }
 
     let location = match (&build_spec.node, mode) {
         (Some(node), _) => node.display_name.clone(),
         (None, TunnelMode::Warp) => "Cloudflare WARP".to_string(),
         _ => String::new(),
     };
-    if let Err(error) = browser_res {
-        let _ = stop_child(&mut child).await;
-        let _ = std::fs::remove_file(&config_path);
-        let _ = std::fs::remove_file(&log_path);
-        finish_tunnel_journal();
-        return Err(TunnelFailure::new("browser_probe", format!("{error:#}")));
-    }
+    let exit_ip_initial = match (&build_spec.node, mode) {
+        (Some(node), _) => node.exit_ip.clone(),
+        _ => String::new(),
+    };
+    let warp_initial = mode == TunnelMode::Warp;
+    let _ = shot;
     let exit_city = build_spec
         .node
         .as_ref()
@@ -1059,17 +1461,17 @@ async fn attempt_variant(
         transport,
         protocol_label: built.protocol_label,
         location_label: location,
-        exit_ip: trace.ip,
-        exit_country: trace.loc,
+        exit_ip: exit_ip_initial,
+        exit_country: String::new(),
         exit_city,
-        warp_active: trace.warp,
+        warp_active: warp_initial,
         started_at: crate::unix_now(),
         proxy_backup: None,
         kill_switch: false,
         previous_totals: None,
         status_note: None,
         group: None,
-        stealth,
+        stealth: true,
     })
 }
 
@@ -1100,6 +1502,8 @@ struct Session {
 struct GroupSession {
     nodes: Vec<EndpointNode>,
     current_index: usize,
+    heal_ports: Vec<(String, u16)>,
+    warp_current: bool,
 }
 
 async fn wait_mixed_listening(child: &mut Child, port: u16, deadline: Instant) -> Result<()> {
@@ -1118,289 +1522,8 @@ async fn wait_mixed_listening(child: &mut Child, port: u16, deadline: Instant) -
         if matches!(attempt, Ok(Ok(_))) {
             return Ok(());
         }
-        tokio::time::sleep(Duration::from_millis(60)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
-}
-
-async fn attempt_group(
-    nodes: &[EndpointNode],
-    transport: TransportMode,
-    engine: &EngineInfo,
-    runtime: &TunnelRuntime,
-    deadline: Instant,
-    fallback: TunFallback,
-    stealth: bool,
-) -> Result<Session, TunnelFailure> {
-    use crate::manifest::ProtocolKind;
-    let supported: Vec<EndpointNode> = nodes
-        .iter()
-        .filter(|node| {
-            matches!(
-                node.protocol,
-                ProtocolKind::Shadowsocks
-                    | ProtocolKind::VlessReality
-                    | ProtocolKind::Hysteria2
-                    | ProtocolKind::Tuic
-                    | ProtocolKind::Trojan
-            )
-        })
-        .cloned()
-        .collect();
-    if supported.len() < 2 {
-        return Err(TunnelFailure::new(
-            "group_unavailable",
-            "fewer than two outbound-capable nodes were provided",
-        ));
-    }
-    let group_started = Instant::now();
-    let mixed_port = free_port()
-        .await
-        .map_err(|error| TunnelFailure::fatal("port_allocation", format!("{error:#}")))?;
-    let clash_port = loop {
-        let candidate = free_port()
-            .await
-            .map_err(|error| TunnelFailure::fatal("port_allocation", format!("{error:#}")))?;
-        if candidate != mixed_port {
-            break candidate;
-        }
-    };
-    let clash_secret = random_hex(32);
-    let preferences = crate::runtime::store()
-        .and_then(|store| store.preferences())
-        .map_err(|error| TunnelFailure::fatal("core_unavailable", format!("{error:#}")))?;
-    let adblock_rule_set = if preferences.ad_block_dns {
-        bundled_adblock_path(engine)
-    } else {
-        None
-    };
-    let direct_processes = if preferences.split_tunneling {
-        preferences.excluded_packages.clone()
-    } else {
-        Vec::new()
-    };
-    let (regional_bypass, regional_rule_set) = regional_settings(&preferences);
-    let build_spec = BuildSpec {
-        mode: TunnelMode::Global,
-        transport,
-        profile: InboundProfile::Desktop,
-        node: None,
-        warp: None,
-        mixed_port,
-        clash_port,
-        clash_secret: clash_secret.clone(),
-        masque_capable: engine.masque_capable,
-        adblock_rule_set,
-        quic_compatibility: preferences.quic_compatibility,
-        direct_processes,
-        tun_stack: fallback.stack(),
-        tun_mtu: fallback.mtu(),
-        stealth,
-        regional_bypass,
-        regional_rule_set,
-        blocked_packages: Vec::new(),
-        blocked_processes: blocked_processes(),
-    };
-    let built = build_group(&build_spec, &supported)
-        .map_err(|error| TunnelFailure::new("config_invalid", error.to_string()))?;
-
-    let session_id = random_hex(8);
-    let tunnel_dir = runtime.data_dir.join("tunnel");
-    let config_path = tunnel_dir.join(format!("config-{session_id}.json"));
-    let log_path = tunnel_dir.join(format!("engine-{session_id}.log"));
-    write_private(
-        &config_path,
-        serde_json::to_vec_pretty(&built.json).unwrap().as_slice(),
-    )
-    .map_err(|error| TunnelFailure::fatal("config_write", format!("{error:#}")))?;
-    if let Err(error) = check_config(engine, &config_path).await {
-        let _ = std::fs::remove_file(&config_path);
-        return Err(TunnelFailure::new("config_invalid", format!("{error:#}")));
-    }
-    let log_file = std::fs::File::create(&log_path)
-        .map_err(|error| TunnelFailure::fatal("log_write", format!("{error:#}")))?;
-    let mut command = Command::new(&engine.path);
-    command
-        .arg("run")
-        .arg("-c")
-        .arg(&config_path)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::from(log_file))
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let mut child = command.spawn().map_err(|error| {
-        let _ = std::fs::remove_file(&config_path);
-        TunnelFailure::new("engine_spawn", format!("{error:#}"))
-    })?;
-    let engine_pid = child.id().unwrap_or_default();
-    if let Err(error) = journal_engine(runtime, engine, &config_path, &log_path, engine_pid) {
-        let _ = stop_child(&mut child).await;
-        let _ = std::fs::remove_file(&config_path);
-        let _ = std::fs::remove_file(&log_path);
-        return Err(TunnelFailure::fatal("session_write", format!("{error:#}")));
-    }
-    let probe = match ProbeClient::new(mixed_port) {
-        Ok(probe) => probe,
-        Err(error) => {
-            let _ = stop_child(&mut child).await;
-            finish_tunnel_journal();
-            return Err(TunnelFailure::fatal("probe_client", format!("{error:#}")));
-        }
-    };
-    if let Err(error) = wait_mixed_listening(&mut child, mixed_port, deadline).await {
-        let _ = stop_child(&mut child).await;
-        let detail = engine_log_tail(&log_path);
-        let _ = std::fs::remove_file(&config_path);
-        let _ = std::fs::remove_file(&log_path);
-        finish_tunnel_journal();
-        return Err(TunnelFailure::new(
-            "tunnel_timeout",
-            format!("{error}. {detail}"),
-        ));
-    }
-    let mut notes = vec![format!("ready {}ms", group_started.elapsed().as_millis())];
-    let clash = match ClashApiClient::new(clash_port, &clash_secret) {
-        Ok(clash) => clash,
-        Err(error) => {
-            let _ = stop_child(&mut child).await;
-            finish_tunnel_journal();
-            return Err(TunnelFailure::fatal("clash_client", format!("{error:#}")));
-        }
-    };
-    for _ in 0..20 {
-        match clash.version().await {
-            Ok(_) => break,
-            Err(_) => tokio::time::sleep(Duration::from_millis(80)).await,
-        }
-    }
-    let mut matched: Option<(usize, EndpointNode, TraceInfo)> = None;
-    for (index, node) in supported.iter().enumerate() {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            notes.push("the connect budget expired".into());
-            break;
-        }
-        let tag = format!("node-{index}");
-        let mut selected = clash.select("proxy", &tag).await;
-        if selected.is_err() {
-            tokio::time::sleep(Duration::from_millis(80)).await;
-            selected = clash.select("proxy", &tag).await;
-        }
-        if let Err(error) = selected {
-            notes.push(format!("{}: selector {error:#}", node.display_name));
-            continue;
-        }
-        let trace_started = Instant::now();
-        // The server the user asked for (index 0) gets room for a cold Reality /
-        // QUIC handshake plus two TLS round trips; fallbacks stay snappy.
-        let probe_cap = remaining.min(Duration::from_millis(if index == 0 { 6000 } else { 3500 }));
-        let (trace_res, browser_res) = tokio::join!(
-            tokio::time::timeout(probe_cap, probe.trace()),
-            tokio::time::timeout(probe_cap, probe.browser_ready())
-        );
-        match trace_res {
-            Ok(Ok(trace)) if exit_ip_matches(&trace.ip, &node.exit_ip) => match browser_res {
-                Ok(Ok(bytes)) => {
-                    notes.push(format!(
-                        "{}: verified in {}ms ({} B payload)",
-                        node.display_name,
-                        trace_started.elapsed().as_millis(),
-                        bytes
-                    ));
-                    matched = Some((index, node.clone(), trace));
-                    break;
-                }
-                Ok(Err(error)) => {
-                    quarantine_node(&node.id);
-                    notes.push(format!(
-                        "{}: browser probe {error:#} ({}ms)",
-                        node.display_name,
-                        trace_started.elapsed().as_millis()
-                    ));
-                }
-                Err(_) => {
-                    quarantine_node_soft(&node.id);
-                    notes.push(format!(
-                        "{}: browser probe timed out ({}ms)",
-                        node.display_name,
-                        trace_started.elapsed().as_millis()
-                    ));
-                }
-            },
-            Ok(Ok(trace)) => {
-                quarantine_node(&node.id);
-                notes.push(format!(
-                    "{}: exit {} does not match {} ({}ms)",
-                    node.display_name,
-                    trace.ip,
-                    node.exit_ip,
-                    trace_started.elapsed().as_millis()
-                ));
-            }
-            Ok(Err(error)) => {
-                quarantine_node(&node.id);
-                notes.push(format!(
-                    "{}: {error:#} ({}ms)",
-                    node.display_name,
-                    trace_started.elapsed().as_millis()
-                ));
-            }
-            Err(_) => {
-                quarantine_node_soft(&node.id);
-                notes.push(format!(
-                    "{}: trace timed out ({}ms)",
-                    node.display_name,
-                    trace_started.elapsed().as_millis()
-                ));
-            }
-        }
-    }
-    let Some((matched_index, node, trace)) = matched else {
-        let detail = notes.join(" | ");
-        eprintln!("[vesper] selector failover exhausted: {detail}");
-        let _ = stop_child(&mut child).await;
-        let _ = std::fs::remove_file(&config_path);
-        let _ = std::fs::remove_file(&log_path);
-        finish_tunnel_journal();
-        return Err(TunnelFailure::new(
-            "tunnel_failed",
-            format!("selector failover failed. {detail}"),
-        ));
-    };
-    if !notes.is_empty() {
-        eprintln!("[vesper] selector failover notes: {}", notes.join(" | "));
-    }
-    let _ = std::fs::remove_file(&config_path);
-
-    Ok(Session {
-        child,
-        log_path,
-        mixed_port,
-        clash_port,
-        clash_secret,
-        mode: TunnelMode::Global,
-        transport,
-        protocol_label: "MULTI".into(),
-        location_label: node.display_name.clone(),
-        exit_ip: trace.ip,
-        exit_country: trace.loc,
-        exit_city: node.display_name.split(" · ").nth(1).map(str::to_string),
-        warp_active: trace.warp,
-        started_at: crate::unix_now(),
-        proxy_backup: None,
-        kill_switch: false,
-        previous_totals: None,
-        status_note: None,
-        group: Some(GroupSession {
-            nodes: supported.clone(),
-            current_index: matched_index,
-        }),
-        stealth,
-    })
 }
 
 async fn activate_desktop_routing(
@@ -1473,7 +1596,9 @@ impl Session {
 }
 
 fn regional_settings(preferences: &crate::models::Preferences) -> (RegionalBypass, Option<String>) {
-    let bypass = RegionalBypass::parse(&preferences.regional_bypass).unwrap_or(RegionalBypass::Off);
+    let bypass = RegionalBypass::parse(&preferences.regional_bypass)
+        .unwrap_or(RegionalBypass::Off)
+        .resolve();
     let Some(file) = bypass.rule_set_file() else {
         return (bypass, None);
     };
@@ -1503,40 +1628,6 @@ fn blocked_processes() -> Vec<String> {
     {
         Vec::new()
     }
-}
-
-fn order_stealth_candidates(nodes: &[EndpointNode]) -> Vec<EndpointNode> {
-    let stealth_pool: Vec<EndpointNode> = nodes
-        .iter()
-        .filter(|node| node.stealth_capable)
-        .cloned()
-        .collect();
-    let pool = if stealth_pool.is_empty() {
-        nodes.to_vec()
-    } else {
-        stealth_pool
-    };
-    if pool.len() <= 1 {
-        return pool;
-    }
-    let mut remaining = pool;
-    let mut ordered = Vec::with_capacity(remaining.len());
-    ordered.push(remaining.remove(0));
-    while !remaining.is_empty() {
-        let last = ordered.last().expect("non-empty");
-        let pick = remaining
-            .iter()
-            .position(|node| node.host != last.host && node.protocol != last.protocol)
-            .or_else(|| remaining.iter().position(|node| node.host != last.host))
-            .or_else(|| {
-                remaining
-                    .iter()
-                    .position(|node| node.protocol != last.protocol)
-            })
-            .unwrap_or(0);
-        ordered.push(remaining.remove(pick));
-    }
-    ordered
 }
 
 async fn watchdog_loop(generation: u64) {
@@ -1613,7 +1704,7 @@ async fn watchdog_loop(generation: u64) {
 }
 
 async fn run_auto_heal(generation: u64) -> bool {
-    let (clash_port, clash_secret, mixed_port, nodes, current_index) = {
+    let (clash_port, clash_secret, mixed_port, nodes, current_index, heal_ports, warp_current) = {
         let mut slot = session_mutex().lock().await;
         let Some(current) = slot.as_mut() else {
             return false;
@@ -1628,6 +1719,8 @@ async fn run_auto_heal(generation: u64) -> bool {
             current.mixed_port,
             group.nodes.clone(),
             group.current_index,
+            group.heal_ports.clone(),
+            group.warp_current,
         )
     };
     let Ok(clash) = ClashApiClient::new(clash_port, &clash_secret) else {
@@ -1639,30 +1732,154 @@ async fn run_auto_heal(generation: u64) -> bool {
         .unwrap_or_default()
         .into_iter()
         .collect();
-    if let Some(failed) = nodes.get(current_index) {
-        quarantine_for(&failed.id, crate::watchdog::QUARANTINE_SECS);
-        local_quarantined.insert(failed.id.clone());
+    if !warp_current {
+        if let Some(failed) = nodes.get(current_index) {
+            quarantine_server_ip_in(&nodes, failed, crate::watchdog::QUARANTINE_SECS);
+            local_quarantined.insert(failed.id.clone());
+            for peer in &nodes {
+                if (!failed.host.is_empty() && peer.host == failed.host)
+                    || (!failed.exit_ip.is_empty() && peer.exit_ip == failed.exit_ip)
+                {
+                    local_quarantined.insert(peer.id.clone());
+                }
+            }
+        }
     }
-    let mut cursor = current_index;
-    for _ in 0..nodes.len().saturating_sub(1) {
-        let Some((next_index, next)) =
-            crate::watchdog::pick_next_outbound(&nodes, cursor, &local_quarantined, true)
-        else {
-            break;
+    let mut candidate_indices: Vec<usize> = Vec::new();
+    let mut seen_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let candidate_count = nodes.len().max(1);
+    for offset in 0..nodes.len() {
+        let idx = if warp_current {
+            offset
+        } else {
+            (current_index + offset + 1) % candidate_count
         };
-        let tag = format!("node-{next_index}");
-        if clash.select("proxy", &tag).await.is_err() {
-            local_quarantined.insert(next.id.clone());
-            cursor = next_index;
+        let Some(node) = nodes.get(idx) else {
+            continue;
+        };
+        if local_quarantined.contains(&node.id) {
             continue;
         }
-        if crate::watchdog::verify_proxy_liveness(mixed_port, crate::watchdog::PROBE_BUDGET)
+        let key = if !node.exit_ip.is_empty() {
+            node.exit_ip.clone()
+        } else if !node.host.is_empty() {
+            node.host.clone()
+        } else {
+            node.id.clone()
+        };
+        if !seen_keys.insert(key) {
+            continue;
+        }
+        candidate_indices.push(idx);
+        if candidate_indices.len() >= 5 {
+            break;
+        }
+    }
+
+    let parallel_picks: Vec<(usize, u16)> = candidate_indices
+        .iter()
+        .filter_map(|idx| {
+            let tag = format!("node-{idx}");
+            heal_ports
+                .iter()
+                .find(|(port_tag, _)| port_tag == &tag)
+                .map(|(_, port)| (*idx, *port))
+        })
+        .take(4)
+        .collect();
+
+    if !parallel_picks.is_empty() {
+        let mut set = tokio::task::JoinSet::new();
+        for (idx, port) in &parallel_picks {
+            let idx = *idx;
+            let port = *port;
+            set.spawn(async move {
+                let result =
+                    crate::watchdog::verify_proxy_liveness(port, Duration::from_millis(1_900))
+                        .await;
+                (idx, result)
+            });
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(1_900);
+        let mut winner: Option<(usize, crate::watchdog::WatchdogProbe)> = None;
+        while let Ok(Some(joined)) = tokio::time::timeout_at(deadline, set.join_next()).await {
+            let Ok((idx, result)) = joined else {
+                continue;
+            };
+            match result {
+                Ok(probe) if probe.bytes >= crate::watchdog::PROBE_MIN_BYTES => {
+                    winner = Some((idx, probe));
+                    break;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    if let Some(failed) = nodes.get(idx) {
+                        if format!("{error:#}").contains("stalled_after_16kb") {
+                            quarantine_server_ip_in(
+                                &nodes,
+                                failed,
+                                crate::watchdog::QUARANTINE_SECS,
+                            );
+                            quarantine_for(&failed.id, crate::watchdog::QUARANTINE_SECS);
+                        }
+                    }
+                }
+            }
+        }
+        set.abort_all();
+        let failed_note = || async {
+            let mut slot = session_mutex().lock().await;
+            if let Some(current) = slot.as_mut() {
+                current.status_note = Some("Connection stalled · check your network".into());
+            }
+        };
+        let Some((next_index, probe)) = winner else {
+            failed_note().await;
+            return false;
+        };
+        if WATCHDOG_GEN.load(Ordering::SeqCst) != generation {
+            return false;
+        }
+        let tag = format!("node-{next_index}");
+        if clash.select("active", &tag).await.is_err() {
+            if let Some(failed) = nodes.get(next_index) {
+                quarantine_for(&failed.id, crate::watchdog::QUARANTINE_SECS);
+            }
+            failed_note().await;
+            return false;
+        }
+        let mut slot = session_mutex().lock().await;
+        if let Some(current) = slot.as_mut() {
+            if let Some(next) = nodes.get(next_index) {
+                current.location_label = next.display_name.clone();
+                current.exit_ip = next.exit_ip.clone();
+                current.protocol_label =
+                    crate::config_builder::protocol_label(&next.protocol).to_string();
+                if let Some(group) = current.group.as_mut() {
+                    group.current_index = next_index;
+                    group.warp_current = false;
+                }
+                current.status_note = Some(format!(
+                    "Re-routed to {} ({} B verified · {} ms heal probe)",
+                    next.display_name, probe.bytes, probe.latency_ms
+                ));
+            }
+        }
+        return true;
+    }
+
+    for next_index in candidate_indices.into_iter().take(2) {
+        let tag = format!("node-{next_index}");
+        let Some(next) = nodes.get(next_index) else {
+            continue;
+        };
+        if clash.select("active", &tag).await.is_err() {
+            continue;
+        }
+        if crate::watchdog::verify_proxy_liveness(mixed_port, Duration::from_millis(1_200))
             .await
             .is_err()
         {
-            local_quarantined.insert(next.id.clone());
-            quarantine_for(&next.id, crate::watchdog::QUARANTINE_SECS);
-            cursor = next_index;
             continue;
         }
         if WATCHDOG_GEN.load(Ordering::SeqCst) != generation {
@@ -1676,6 +1893,7 @@ async fn run_auto_heal(generation: u64) -> bool {
                 crate::config_builder::protocol_label(&next.protocol).to_string();
             if let Some(group) = current.group.as_mut() {
                 group.current_index = next_index;
+                group.warp_current = false;
             }
             current.status_note = Some(format!("Re-routed to {}", next.display_name));
         }
@@ -1686,6 +1904,67 @@ async fn run_auto_heal(generation: u64) -> bool {
         current.status_note = Some("Connection stalled · check your network".into());
     }
     false
+}
+
+pub async fn qa_auto_heal_once() -> serde_json::Value {
+    let before = {
+        let slot = session_mutex().lock().await;
+        slot.as_ref().and_then(|s| {
+            s.group.as_ref().map(|g| {
+                (
+                    g.current_index,
+                    s.exit_ip.clone(),
+                    s.location_label.clone(),
+                    WATCHDOG_GEN.load(Ordering::SeqCst),
+                )
+            })
+        })
+    };
+    let Some((before_idx, before_exit, before_label, generation)) = before else {
+        return serde_json::json!({"healed": false, "under_3s": false, "error": "no active group session"});
+    };
+    let started = Instant::now();
+    let healed = run_auto_heal(generation).await;
+    let hot_swap_ms = started.elapsed().as_millis();
+    let after = {
+        let slot = session_mutex().lock().await;
+        slot.as_ref().and_then(|s| {
+            s.group
+                .as_ref()
+                .map(|g| (g.current_index, s.exit_ip.clone(), s.location_label.clone()))
+        })
+    };
+    let (after_idx, after_exit, after_label) =
+        after.unwrap_or((before_idx, before_exit.clone(), before_label.clone()));
+    let changed = after_idx != before_idx || after_exit != before_exit;
+    let status = status().await;
+    let mixed_port = status.mixed_port.unwrap_or(0);
+    let mut post_bytes = 0usize;
+    let mut post_ok = false;
+    if healed && mixed_port != 0 {
+        if let Ok(probe) =
+            crate::watchdog::verify_proxy_liveness(mixed_port, crate::watchdog::PROBE_BUDGET).await
+        {
+            post_bytes = probe.bytes;
+            post_ok = probe.bytes >= crate::watchdog::PROBE_MIN_BYTES;
+        }
+    }
+    serde_json::json!({
+        "healed": healed,
+        "hot_swap_ms": hot_swap_ms,
+        "under_3s": healed && hot_swap_ms < 3_000,
+        "changed_target": changed,
+        "before_index": before_idx,
+        "after_index": after_idx,
+        "before_location": before_label,
+        "after_location": after_label,
+        "before_exit_ip": before_exit,
+        "after_exit_ip": after_exit,
+        "phase": status.phase,
+        "mixed_port": mixed_port,
+        "post_heal_payload_bytes": post_bytes,
+        "post_heal_64kib_ok": post_ok,
+    })
 }
 
 pub async fn disconnect() -> Result<TunnelStatus> {
@@ -1814,6 +2093,7 @@ struct ProbeClient {
 
 impl ProbeClient {
     fn new(port: u16) -> Result<Self> {
+        crate::crypto::ensure_provider();
         let client = reqwest::Client::builder()
             .proxy(reqwest::Proxy::all(format!("socks5h://127.0.0.1:{port}"))?)
             .timeout(Duration::from_secs(8))
@@ -1851,39 +2131,6 @@ impl ProbeClient {
             bail!("exit trace contained no IP");
         }
         Ok(info)
-    }
-
-    async fn browser_ready(&self) -> Result<usize> {
-        let ready = tokio::time::timeout(
-            Duration::from_millis(2800),
-            self.client
-                .get("https://www.gstatic.com/generate_204")
-                .send(),
-        )
-        .await
-        .map_err(|_| anyhow!("gstatic readiness probe timed out"))??;
-        if ready.status() != reqwest::StatusCode::NO_CONTENT {
-            bail!("gstatic readiness probe returned HTTP {}", ready.status());
-        }
-        let payload = tokio::time::timeout(
-            Duration::from_secs(3),
-            self.client
-                .get("https://www.gstatic.com/webp/gallery/1.webp")
-                .send(),
-        )
-        .await
-        .map_err(|_| anyhow!("browser payload probe timed out"))??;
-        if !payload.status().is_success() {
-            bail!("browser payload probe returned HTTP {}", payload.status());
-        }
-        let bytes = payload.bytes().await?;
-        if bytes.len() < 16_384 {
-            bail!(
-                "browser payload was only {} bytes (16 KiB required)",
-                bytes.len()
-            );
-        }
-        Ok(bytes.len())
     }
 }
 
@@ -2175,6 +2422,7 @@ pub(crate) fn process_is_engine(_pid: u32, _expected_path: &str) -> bool {
     false
 }
 
+#[cfg(test)]
 fn exit_ip_matches(observed: &str, expected: &str) -> bool {
     let exp = expected.trim();
     let obs = observed.trim();

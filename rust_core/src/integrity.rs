@@ -628,7 +628,11 @@ pub fn verify_manifest(
         );
     }
     let effective_dev = allow_dev_origin && (cfg!(test) || registry::dev_origin_allowed());
-    if !effective_dev && source_url.trim() != registry::manifest_url() {
+    let official_mirror = source_url.trim() == registry::manifest_url()
+        || registry::version_mirrors()
+            .iter()
+            .any(|m| m == source_url.trim());
+    if !effective_dev && !official_mirror {
         return build_report(
             None,
             GateStatus::TamperDetected,

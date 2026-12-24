@@ -44,7 +44,7 @@ add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
 
 set(VPN_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../tool/vendor/windows-amd64")
 set(VPN_ENGINE "${VPN_ENGINE_DIR}/sing-box.exe")
-set(VPN_ENGINE_SHA256 "60b7336156e510111d69ebe58a82d3cef4f96450ee1c4aa65927bd2c4bf4f663")
+set(VPN_ENGINE_SHA256 "221a7ecb4e3caa723f77976ed4e085d625f54d776d1425492aeef4a90cb814d6")
 if(NOT EXISTS "${VPN_ENGINE}")
   message(FATAL_ERROR "sing-box.exe is not staged. Run app/tool/fetch_singbox_binaries.ps1 first.")
 endif()

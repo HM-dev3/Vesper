@@ -173,22 +173,6 @@
   "firewallEmptyTitle": "No matching apps",
   "firewallEmptyBody": "Try another name or clear the filter.",
   "firewallRestrictApps": "Restrict apps on Wi-Fi or Mobile Data",
-  "stealthBypassTitle": "Stealth Bypass",
-  "stealthAuto": "Auto",
-  "stealthMode": "Stealth",
-  "stealthArmed": "Stealth · armed",
-  "stealthRussiaIran": "Stealth · Russia & Iran",
-  "stealthAutoHint": "Engages Stealth Bypass automatically if the first handshake fails or stalls.",
-  "stealthModeHint": "DPI Bypass for Russia & Iran · prefers VLESS Reality, Hysteria2, TUIC and SS-2022 with TLS fragmentation.",
-  "regionalBypassTitle": "Regional Direct Bypass",
-  "regionalOff": "Off",
-  "regionalRussia": "Russia",
-  "regionalIran": "Iran",
-  "regionalLan": "LAN",
-  "regionalOffHint": "Route All · every site exits through the encrypted tunnel.",
-  "regionalRuHint": "Russia Direct · .ru, .рф and Russian banks & government sites stay direct. Local LAN & private networks always stay direct.",
-  "regionalIrHint": "Iran Direct · .ir and Iranian banks & domestic services stay direct. Local LAN & private networks always stay direct.",
-  "regionalLanHint": "Local LAN & Private · only local and private networks stay direct.",
   "shortcutFirewall": "Firewall",
   "firewallRestrictedCount": "App Firewall · {count} apps restricted",
   "@firewallRestrictedCount": {
@@ -197,5 +181,13 @@
         "type": "String"
       }
     }
-  }
+  },
+  "diagnose": "Diagnose",
+  "connectionTestSection": "Connection Test",
+  "runConnectionTestCopyReport": "Run Connection Test & Copy Report",
+  "copyDiagnosticReport": "Copy Report",
+  "copiedDiagnosticReport": "Copied",
+  "runDiagnosticAgain": "Run Again",
+  "diagnosticRunningHint": "Running live 10-second connection test…",
+  "diagnosticFailedHint": "Connection test failed — check network and retry."
 }

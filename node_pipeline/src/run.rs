@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -32,6 +32,8 @@ pub struct RunOptions {
     pub verify_budget: Duration,
     pub max_verify: usize,
     pub reach_timeout: Duration,
+    pub nodes_per_location: usize,
+    pub max_emit_nodes: usize,
 }
 
 pub struct RunOutcome {
@@ -166,8 +168,10 @@ pub async fn execute(options: RunOptions) -> Result<RunOutcome> {
         })
         .collect();
     let first_pass_count = first_pass_ok.len();
-    let confirm_workers = (options.workers / 2).max(4);
-    let confirm_budget = (options.verify_budget / 2).max(Duration::from_secs(180));
+    let confirm_workers = (options.workers / 4)
+        .clamp(3, 8)
+        .min(options.workers.max(1));
+    let confirm_budget = (options.verify_budget * 2 / 3).max(Duration::from_secs(300));
     info!(
         candidates = first_pass_count,
         workers = confirm_workers,
@@ -247,8 +251,13 @@ pub async fn execute(options: RunOptions) -> Result<RunOutcome> {
         verified = tunnel_verified,
         "end-to-end verification complete"
     );
+    std::fs::create_dir_all(&options.out_dir)?;
+    std::fs::write(
+        options.out_dir.join("verified_candidates.json"),
+        serde_json::to_vec(&verified)?,
+    )?;
 
-    let (candidates, score_rejects) = rank::select_candidates(verified, &geo, &tiers, &uptime);
+    let (mut candidates, score_rejects) = rank::select_candidates(verified, &geo, &tiers, &uptime);
     for rejection in score_rejects {
         debug!(
             node_id = %rejection.node_id,
@@ -259,11 +268,38 @@ pub async fn execute(options: RunOptions) -> Result<RunOutcome> {
         bump(&mut rejections, rejection.code);
     }
 
-    let (manifest, rank_stats) = rank::assemble(
+    let unique_exit_ips: Vec<String> = candidates
+        .iter()
+        .map(|candidate| candidate.verified.exit_ip.clone())
+        .collect();
+    if !unique_exit_ips.is_empty() {
+        let unique_count = unique_exit_ips.len();
+        let looked_up = crate::asn::classify_exit_ips_cached(
+            unique_exit_ips,
+            &options.out_dir.join("asn_cache.json"),
+        )
+        .await;
+        let mut matched = 0usize;
+        for candidate in candidates.iter_mut() {
+            if let Some((group, throttled)) = looked_up.get(&candidate.verified.exit_ip) {
+                candidate.asn_group = group.clone();
+                candidate.tspu_throttled_asn = candidate.tspu_throttled_asn || *throttled;
+                matched += 1;
+            }
+        }
+        info!(
+            candidates = unique_count,
+            matched, "ASN classification applied"
+        );
+    }
+
+    let (manifest, rank_stats) = rank::assemble_with_limits(
         candidates,
         &tiers,
         generated_at,
         signer.key_id().to_string(),
+        options.nodes_per_location,
+        options.max_emit_nodes,
     );
     let emitted_nodes_all: Vec<&vpn_core::EndpointNode> = manifest
         .locations
@@ -357,6 +393,9 @@ pub async fn execute(options: RunOptions) -> Result<RunOutcome> {
         tiers: tier_health,
         parsed_protocol_breakdown: ingest.protocol_counts.clone(),
         protocol_breakdown: rank_stats.protocol_counts.clone(),
+        transport_breakdown: rank_stats.transport_counts.clone(),
+        non_throttled_asn_nodes: rank_stats.non_throttled_asn_nodes,
+        throttled_asn_nodes: rank_stats.throttled_asn_nodes,
         live_country_codes: rank_stats.live_country_codes.clone(),
         live_city_locations: rank_stats.live_cities.clone(),
         rejections: rejections.clone(),
@@ -415,6 +454,180 @@ pub async fn execute(options: RunOptions) -> Result<RunOutcome> {
     if tunnel_verified == 0 {
         println!("warning: no verified nodes this run; manifest is signed but empty");
     }
+
+    Ok(RunOutcome {
+        report,
+        health_path,
+        emitted,
+        verified_nodes: tunnel_verified,
+        emitted_locations: rank_stats.emitted_locations,
+        emitted_nodes: rank_stats.emitted_nodes,
+        verified_locations: rank_stats.candidate_locations,
+    })
+}
+
+pub async fn execute_rerank(options: &RunOptions, verified_path: &Path) -> Result<RunOutcome> {
+    let started = Instant::now();
+    let generated_at = crate::unix_now();
+    let tiers = Tiers::load(&options.tiers_path)?;
+    let signer = Signer::load(options.signing_key.as_deref())?;
+    let geo = GeoResolver::open(&options.mmdb)?;
+    let sing_box_version = match Verifier::detect(options.sing_box.clone()).await {
+        Ok(v) => v.version().to_string(),
+        Err(_) => "sing-box (rerank offline)".to_string(),
+    };
+    let verified: Vec<crate::verify::VerifiedNode> =
+        serde_json::from_slice(&std::fs::read(verified_path)?)?;
+    let tunnel_verified = verified.len();
+    let state_path = options.state_dir.join("uptime.json");
+    let uptime = UptimeState::load(&state_path).unwrap_or_else(|_| UptimeState::empty(&state_path));
+    let mut warnings =
+        vec!["Offline rerank from cached verified candidates (no network re-verification)".into()];
+    let mut rejections: BTreeMap<String, u64> = BTreeMap::new();
+
+    let (mut candidates, score_rejects) = rank::select_candidates(verified, &geo, &tiers, &uptime);
+    for rejection in score_rejects {
+        bump(&mut rejections, rejection.code);
+    }
+
+    let unique_exit_ips: Vec<String> = candidates
+        .iter()
+        .map(|candidate| candidate.verified.exit_ip.clone())
+        .collect();
+    let looked_up = crate::asn::classify_exit_ips_cached(
+        unique_exit_ips,
+        &options.out_dir.join("asn_cache.json"),
+    )
+    .await;
+    for candidate in candidates.iter_mut() {
+        if let Some((group, throttled)) = looked_up.get(&candidate.verified.exit_ip) {
+            candidate.asn_group = group.clone();
+            candidate.tspu_throttled_asn = candidate.tspu_throttled_asn || *throttled;
+        }
+    }
+
+    let candidate_protocol_count = candidates.len();
+    let (manifest, rank_stats) = rank::assemble_with_limits(
+        candidates,
+        &tiers,
+        generated_at,
+        signer.key_id().to_string(),
+        options.nodes_per_location,
+        options.max_emit_nodes,
+    );
+    let emitted_nodes_all: Vec<&vpn_core::EndpointNode> = manifest
+        .locations
+        .iter()
+        .flat_map(|location| location.nodes.iter())
+        .collect();
+    let insecure_nodes_count = emitted_nodes_all
+        .iter()
+        .filter(|node| node.config.insecure == Some(true))
+        .count();
+    if insecure_nodes_count != 0 {
+        bail!("zero-MITM gate failed: {insecure_nodes_count} insecure nodes in rerank");
+    }
+    let stealth_nodes = emitted_nodes_all
+        .iter()
+        .filter(|node| node.stealth_capable)
+        .count();
+    let mut throughputs: Vec<u32> = emitted_nodes_all
+        .iter()
+        .map(|node| node.throughput_kbps)
+        .collect();
+    throughputs.sort_unstable();
+    let min_throughput_kbps = throughputs.first().copied().unwrap_or(0);
+    let median_throughput_kbps = if throughputs.is_empty() {
+        0
+    } else {
+        throughputs[throughputs.len() / 2]
+    };
+
+    let emitted = emit::emit(&options.out_dir, &manifest, &signer)?;
+    let target_counts = tiers.target_counts();
+    let mut tier_health = BTreeMap::new();
+    for (index, name) in ["tier1", "tier2", "tier3", "tier4"].iter().enumerate() {
+        tier_health.insert(
+            (*name).to_string(),
+            TierHealth {
+                target_buckets: target_counts[index],
+                live_buckets: *rank_stats.tier_bucket_counts.get(*name).unwrap_or(&0),
+                emitted_nodes: *rank_stats.tier_node_counts.get(*name).unwrap_or(&0),
+            },
+        );
+    }
+    warnings.push(format!(
+        "score candidates after floors: {candidate_protocol_count}"
+    ));
+
+    let report = HealthReport {
+        schema_version: MANIFEST_SCHEMA_VERSION,
+        generated_at,
+        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        pipeline_version: env!("CARGO_PKG_VERSION").to_string(),
+        sing_box_version,
+        geoip_database: options
+            .mmdb
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        sources: Vec::new(),
+        totals: Totals {
+            configured_sources: 0,
+            fetched_sources: 0,
+            parsed_nodes: tunnel_verified,
+            deduped_nodes: tunnel_verified,
+            duplicates_removed: 0,
+            stage1_passed: tunnel_verified,
+            scheduling_buckets: 0,
+            tunnel_verified,
+            verified_locations: rank_stats.candidate_locations,
+            verification_skipped: 0,
+            emitted_nodes: rank_stats.emitted_nodes,
+            emitted_locations: rank_stats.emitted_locations,
+            target_locations: tiers.target_count(),
+            insecure_nodes_count,
+            stealth_nodes,
+            min_throughput_kbps,
+            median_throughput_kbps,
+        },
+        tiers: tier_health,
+        parsed_protocol_breakdown: BTreeMap::new(),
+        protocol_breakdown: rank_stats.protocol_counts.clone(),
+        transport_breakdown: rank_stats.transport_counts.clone(),
+        non_throttled_asn_nodes: rank_stats.non_throttled_asn_nodes,
+        throttled_asn_nodes: rank_stats.throttled_asn_nodes,
+        live_country_codes: rank_stats.live_country_codes.clone(),
+        live_city_locations: rank_stats.live_cities.clone(),
+        rejections: rejections.clone(),
+        manifest: ManifestHealth {
+            file: emitted.manifest_path.display().to_string(),
+            schema_version: manifest.schema_version,
+            generated_at: manifest.generated_at,
+            expires_at: manifest.expires_at,
+            bytes: emitted.manifest_bytes,
+            gzip_bytes: emitted.gzip_bytes,
+            sha256: emitted.sha256.clone(),
+            key_id: manifest.key_id.clone(),
+            locations: manifest.total_locations,
+            nodes: manifest.total_nodes,
+        },
+        warnings: warnings.clone(),
+    };
+    let health_path = report::write(&options.out_dir, &report)?;
+    println!("rerank_from={}", verified_path.display());
+    println!(
+        "emitted_nodes={} emitted_locations={} stealth_nodes={stealth_nodes} non_throttled={}",
+        manifest.total_nodes, manifest.total_locations, rank_stats.non_throttled_asn_nodes
+    );
+    println!(
+        "transport_breakdown={}",
+        serde_json::to_string(&rank_stats.transport_counts)?
+    );
+    println!(
+        "protocol_breakdown={}",
+        serde_json::to_string(&rank_stats.protocol_counts)?
+    );
 
     Ok(RunOutcome {
         report,

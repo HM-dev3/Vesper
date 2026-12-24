@@ -389,64 +389,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get firewallRestrictApps => 'Restrict apps on Wi-Fi or Mobile Data';
 
   @override
-  String get stealthBypassTitle => 'Stealth Bypass';
-
-  @override
-  String get stealthAuto => 'Auto';
-
-  @override
-  String get stealthMode => 'Stealth';
-
-  @override
-  String get stealthArmed => 'Stealth · armed';
-
-  @override
-  String get stealthRussiaIran => 'Stealth · Russia & Iran';
-
-  @override
-  String get stealthAutoHint =>
-      'Engages Stealth Bypass automatically if the first handshake fails or stalls.';
-
-  @override
-  String get stealthModeHint =>
-      'DPI Bypass for Russia & Iran · prefers VLESS Reality, Hysteria2, TUIC and SS-2022 with TLS fragmentation.';
-
-  @override
-  String get regionalBypassTitle => 'Regional Direct Bypass';
-
-  @override
-  String get regionalOff => 'Off';
-
-  @override
-  String get regionalRussia => 'Russia';
-
-  @override
-  String get regionalIran => 'Iran';
-
-  @override
-  String get regionalLan => 'LAN';
-
-  @override
-  String get regionalOffHint =>
-      'Route All · every site exits through the encrypted tunnel.';
-
-  @override
-  String get regionalRuHint =>
-      'Russia Direct · .ru, .рф and Russian banks & government sites stay direct. Local LAN & private networks always stay direct.';
-
-  @override
-  String get regionalIrHint =>
-      'Iran Direct · .ir and Iranian banks & domestic services stay direct. Local LAN & private networks always stay direct.';
-
-  @override
-  String get regionalLanHint =>
-      'Local LAN & Private · only local and private networks stay direct.';
-
-  @override
   String get shortcutFirewall => 'Firewall';
 
   @override
   String firewallRestrictedCount(String count) {
     return 'App Firewall · $count apps restricted';
   }
+
+  @override
+  String get diagnose => 'Diagnose';
+
+  @override
+  String get connectionTestSection => 'Connection Test';
+
+  @override
+  String get runConnectionTestCopyReport => 'Run Connection Test & Copy Report';
+
+  @override
+  String get copyDiagnosticReport => 'Copy Report';
+
+  @override
+  String get copiedDiagnosticReport => 'Copied';
+
+  @override
+  String get runDiagnosticAgain => 'Run Again';
+
+  @override
+  String get diagnosticRunningHint => 'Running live 10-second connection test…';
+
+  @override
+  String get diagnosticFailedHint =>
+      'Connection test failed — check network and retry.';
 }

@@ -1,54 +1,343 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use reqwest::StatusCode;
 
+use crate::diversity;
 use crate::manifest::EndpointNode;
 
-pub const PROBE_204_URL: &str = "https://connectivitycheck.gstatic.com/generate_204";
-pub const PROBE_CHUNK_URL: &str = "https://speed.cloudflare.com/__down?bytes=24576";
-pub const PROBE_MIN_BYTES: usize = 24 * 1024;
-pub const PROBE_BUDGET: Duration = Duration::from_millis(2_500);
+pub const PROBE_204_URLS: [&str; 2] = [
+    "https://www.google.com/generate_204",
+    "https://connectivitycheck.gstatic.com/generate_204",
+];
+pub const PROBE_204_URL: &str = PROBE_204_URLS[0];
+pub const PROBE_CHUNK_URLS: [&str; 3] = [
+    "https://raw.githubusercontent.com/HM-dev3/Vesper/main/Cargo.lock",
+    "https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js",
+    "https://speed.cloudflare.com/__down?bytes=65536",
+];
+pub const PROBE_CHUNK_URL: &str = PROBE_CHUNK_URLS[0];
+pub const PROBE_MIN_BYTES: usize = 65_536;
+pub const PROBE_BUDGET: Duration = Duration::from_millis(3_500);
+pub const CHUNK_STALL_TIMEOUT: Duration = Duration::from_millis(1_200);
+pub const FREEZE_16KB_THRESHOLD: usize = 14 * 1024;
 pub const STALL_WINDOW: Duration = Duration::from_secs(3);
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
 pub const QUARANTINE_SECS: u64 = 30 * 60;
 pub const STALL_UPLOAD_FLOOR: u64 = 4 * 1024;
+pub const SINGLE_SHOT_CONNECT_BUDGET: Duration = Duration::from_millis(1_800);
+pub const SINGLE_SHOT_TOTAL_BUDGET: Duration = Duration::from_millis(2_500);
+pub const SINGLE_SHOT_NON_CF_URL: &str =
+    "https://raw.githubusercontent.com/HM-dev3/Vesper/main/Cargo.lock";
+pub const SINGLE_SHOT_CF_URL: &str = "https://speed.cloudflare.com/__down?bytes=65536";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SingleShotResult {
+    pub latency_ms: u32,
+    pub bytes: usize,
+    pub source: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WatchdogProbe {
     pub latency_ms: u32,
     pub bytes: usize,
 }
 
-pub async fn probe_through_proxy(proxy_url: &str, budget: Duration) -> Result<WatchdogProbe> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamFailure {
+    pub kind: String,
+    pub received: usize,
+    pub detail: String,
+}
+
+impl StreamFailure {
+    pub fn label(&self) -> String {
+        match self.kind.as_str() {
+            "stalled_after_16kb" => format!("stalled_after_16kb ({} bytes)", self.received),
+            "timeout" => format!("timeout ({} bytes)", self.received),
+            other => format!("{other}: {}", self.detail),
+        }
+    }
+}
+
+pub fn classify_stream_failure(received: usize, required: usize, timed_out: bool) -> String {
+    if received >= FREEZE_16KB_THRESHOLD && received < required {
+        return "stalled_after_16kb".into();
+    }
+    if timed_out {
+        return "timeout".into();
+    }
+    "payload_truncated".into()
+}
+
+pub async fn fetch_64kib_stream(
+    client: &reqwest::Client,
+) -> std::result::Result<usize, StreamFailure> {
+    let overall = async {
+        let mut last_error: Option<StreamFailure> = None;
+        for url in PROBE_CHUNK_URLS {
+            match fetch_one_stream(client, url).await {
+                Ok(bytes) => return Ok(bytes),
+                Err(error) => {
+                    let fatal_for_node = error.kind == "stalled_after_16kb";
+                    last_error = Some(error);
+                    if fatal_for_node {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(last_error.unwrap_or_else(|| StreamFailure {
+            kind: "network".into(),
+            received: 0,
+            detail: "no probe URL attempted".into(),
+        }))
+    };
+    match tokio::time::timeout(PROBE_BUDGET, overall).await {
+        Ok(result) => result,
+        Err(_) => Err(StreamFailure {
+            kind: "timeout".into(),
+            received: 0,
+            detail: format!(
+                "64 KiB transfer exceeded {} ms budget",
+                PROBE_BUDGET.as_millis()
+            ),
+        }),
+    }
+}
+
+async fn fetch_one_stream(
+    client: &reqwest::Client,
+    url: &str,
+) -> std::result::Result<usize, StreamFailure> {
+    let response = client.get(url).send().await.map_err(|error| {
+        let text = error.to_string();
+        let lower = text.to_ascii_lowercase();
+        StreamFailure {
+            kind: if error.is_timeout() {
+                "timeout".into()
+            } else if lower.contains("tls")
+                || lower.contains("certificate")
+                || lower.contains("reset")
+            {
+                "tls_error".into()
+            } else {
+                "network".into()
+            },
+            received: 0,
+            detail: text,
+        }
+    })?;
+    if !response.status().is_success() {
+        return Err(StreamFailure {
+            kind: "http_status".into(),
+            received: 0,
+            detail: format!("HTTP {}", response.status().as_u16()),
+        });
+    }
+    let mut stream = response;
+    let mut received = 0usize;
+    while received < PROBE_MIN_BYTES {
+        let next = tokio::time::timeout(CHUNK_STALL_TIMEOUT, stream.chunk()).await;
+        match next {
+            Ok(Ok(Some(chunk))) => {
+                received += chunk.len();
+            }
+            Ok(Ok(None)) => {
+                return Err(StreamFailure {
+                    kind: classify_stream_failure(received, PROBE_MIN_BYTES, false),
+                    received,
+                    detail: format!("stream ended at {received} of {PROBE_MIN_BYTES} bytes"),
+                });
+            }
+            Ok(Err(error)) => {
+                return Err(StreamFailure {
+                    kind: classify_stream_failure(received, PROBE_MIN_BYTES, false),
+                    received,
+                    detail: error.to_string(),
+                });
+            }
+            Err(_) => {
+                return Err(StreamFailure {
+                    kind: classify_stream_failure(received, PROBE_MIN_BYTES, true),
+                    received,
+                    detail: format!("chunk stalled after {received} bytes"),
+                });
+            }
+        }
+    }
+    Ok(received)
+}
+
+pub async fn probe_204(client: &reqwest::Client) -> std::result::Result<(), String> {
+    let mut last = String::new();
+    for url in PROBE_204_URLS {
+        match client.get(url).send().await {
+            Ok(response) if response.status() == StatusCode::NO_CONTENT => return Ok(()),
+            Ok(response) => last = format!("{url} returned HTTP {}", response.status().as_u16()),
+            Err(error) => last = format!("{url} {}", error),
+        }
+    }
+    Err(last)
+}
+
+async fn single_shot_one(
+    client: reqwest::Client,
+    url: &'static str,
+    source: &'static str,
+) -> std::result::Result<SingleShotResult, StreamFailure> {
     let started = Instant::now();
+    let response = client
+        .get(url)
+        .header(reqwest::header::ACCEPT_ENCODING, "identity")
+        .send()
+        .await
+        .map_err(|error| {
+            let text = error.to_string();
+            let lower = text.to_ascii_lowercase();
+            StreamFailure {
+                kind: if error.is_timeout() {
+                    "timeout".into()
+                } else if lower.contains("tls")
+                    || lower.contains("certificate")
+                    || lower.contains("reset")
+                {
+                    "tls_error".into()
+                } else {
+                    "network".into()
+                },
+                received: 0,
+                detail: text,
+            }
+        })?;
+    if response.status().as_u16() != 200 {
+        return Err(StreamFailure {
+            kind: "http_status".into(),
+            received: 0,
+            detail: format!("HTTP {}", response.status().as_u16()),
+        });
+    }
+    let mut stream = response;
+    let mut received = 0usize;
+    while received < PROBE_MIN_BYTES {
+        match tokio::time::timeout(CHUNK_STALL_TIMEOUT, stream.chunk()).await {
+            Ok(Ok(Some(chunk))) => received += chunk.len(),
+            Ok(Ok(None)) => {
+                return Err(StreamFailure {
+                    kind: classify_stream_failure(received, PROBE_MIN_BYTES, false),
+                    received,
+                    detail: format!("stream ended at {received} of {PROBE_MIN_BYTES} bytes"),
+                });
+            }
+            Ok(Err(error)) => {
+                return Err(StreamFailure {
+                    kind: classify_stream_failure(received, PROBE_MIN_BYTES, false),
+                    received,
+                    detail: error.to_string(),
+                });
+            }
+            Err(_) => {
+                return Err(StreamFailure {
+                    kind: classify_stream_failure(received, PROBE_MIN_BYTES, true),
+                    received,
+                    detail: format!("chunk stalled after {received} bytes"),
+                });
+            }
+        }
+    }
+    Ok(SingleShotResult {
+        latency_ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
+        bytes: received,
+        source,
+    })
+}
+
+pub async fn probe_single_shot(
+    proxy_url: &str,
+    connect_budget: Duration,
+    total_budget: Duration,
+) -> Result<SingleShotResult> {
+    crate::crypto::ensure_provider();
     let client = reqwest::Client::builder()
         .proxy(reqwest::Proxy::all(proxy_url)?)
-        .timeout(budget)
-        .connect_timeout(budget)
+        .timeout(total_budget)
+        .connect_timeout(connect_budget)
         .pool_max_idle_per_host(0)
         .redirect(reqwest::redirect::Policy::none())
         .user_agent(concat!("VspWatchdog/", env!("CARGO_PKG_VERSION")))
         .build()?;
-    let response = client.get(PROBE_204_URL).send().await?;
-    if response.status() != StatusCode::NO_CONTENT {
-        bail!("liveness 204 probe returned HTTP {}", response.status());
-    }
-    let response = client.get(PROBE_CHUNK_URL).send().await?;
-    if !response.status().is_success() {
-        bail!("liveness chunk probe returned HTTP {}", response.status());
-    }
-    let bytes = response.bytes().await?;
-    if bytes.len() < PROBE_MIN_BYTES {
-        bail!(
-            "liveness chunk probe returned only {} bytes (24 KiB required)",
-            bytes.len()
+    let overall = async {
+        let non_cf = single_shot_one(client.clone(), SINGLE_SHOT_NON_CF_URL, "non-cloudflare");
+        let cloudflare = single_shot_one(client.clone(), SINGLE_SHOT_CF_URL, "cloudflare");
+        tokio::pin!(non_cf);
+        tokio::pin!(cloudflare);
+        let mut non_cf_done = false;
+        let mut cf_done = false;
+        let mut last_error: Option<StreamFailure> = None;
+        while !(non_cf_done && cf_done) {
+            tokio::select! {
+                result = &mut non_cf, if !non_cf_done => {
+                    non_cf_done = true;
+                    match result {
+                        Ok(hit) => return Ok(hit),
+                        Err(error) => last_error = Some(error),
+                    }
+                }
+                result = &mut cloudflare, if !cf_done => {
+                    cf_done = true;
+                    match result {
+                        Ok(hit) => return Ok(hit),
+                        Err(error) => last_error = Some(error),
+                    }
+                }
+            }
+        }
+        Err(anyhow::anyhow!(
+            "single-shot probes failed: {}",
+            last_error
+                .map(|error| error.label())
+                .unwrap_or_else(|| "network error".into())
+        ))
+    };
+    let result = tokio::time::timeout(total_budget, overall)
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "single-shot 64 KiB readiness exceeded {} ms",
+                total_budget.as_millis()
+            )
+        })??;
+    if result.bytes < PROBE_MIN_BYTES {
+        anyhow::bail!(
+            "stalled_after_16kb: single-shot received {} of {} bytes",
+            result.bytes,
+            PROBE_MIN_BYTES
         );
     }
+    Ok(result)
+}
+
+pub async fn verify_proxy_single_shot(
+    port: u16,
+    connect_budget: Duration,
+    total_budget: Duration,
+) -> Result<SingleShotResult> {
+    probe_single_shot(
+        &format!("socks5h://127.0.0.1:{port}"),
+        connect_budget,
+        total_budget,
+    )
+    .await
+}
+
+pub async fn probe_through_proxy(proxy_url: &str, budget: Duration) -> Result<WatchdogProbe> {
+    let connect_budget = budget.min(SINGLE_SHOT_CONNECT_BUDGET);
+    let shot = probe_single_shot(proxy_url, connect_budget, budget).await?;
     Ok(WatchdogProbe {
-        latency_ms: u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX),
-        bytes: bytes.len(),
+        latency_ms: shot.latency_ms,
+        bytes: shot.bytes,
     })
 }
 
@@ -111,31 +400,17 @@ pub fn pick_next_outbound(
     if nodes.len() < 2 {
         return None;
     }
-    let current = nodes.get(current_index)?;
-    let order = |offset: usize| (current_index + offset) % nodes.len();
-    let mut preferred: Option<(usize, EndpointNode)> = None;
-    let mut fallback: Option<(usize, EndpointNode)> = None;
-    for offset in 1..nodes.len() {
-        let index = order(offset);
-        let node = &nodes[index];
-        if quarantined.contains(&node.id) {
-            continue;
+    if prefer_different {
+        if let Some(index) = diversity::next_diverse_index(nodes, current_index, quarantined) {
+            return Some((index, nodes[index].clone()));
         }
-        if fallback.is_none() {
-            fallback = Some((index, node.clone()));
-        }
-        if prefer_different
-            && (node.host != current.host || node.protocol != current.protocol)
-            && node.host != current.host
-        {
-            preferred = Some((index, node.clone()));
-            break;
-        }
-        if !prefer_different && preferred.is_none() {
-            preferred = Some((index, node.clone()));
-        }
+        return None;
     }
-    preferred.or(fallback)
+    let index = (current_index + 1) % nodes.len();
+    if !quarantined.contains(&nodes[index].id) {
+        return Some((index, nodes[index].clone()));
+    }
+    None
 }
 
 #[cfg(test)]
@@ -163,7 +438,26 @@ mod tests {
             exit_ip: "203.0.113.1".into(),
             verified_at: 0,
             config: NodeConfig::default(),
+            transport: String::new(),
+            asn_group: String::new(),
+            tspu_throttled_asn: false,
         }
+    }
+
+    #[test]
+    fn readiness_requires_full_64kib_not_16_or_24_kib() {
+        assert_eq!(PROBE_MIN_BYTES, 65_536);
+        assert_eq!(PROBE_BUDGET, Duration::from_millis(3_500));
+        assert_eq!(
+            classify_stream_failure(16_384, 65_536, true),
+            "stalled_after_16kb"
+        );
+        assert_eq!(
+            classify_stream_failure(24_576, 65_536, false),
+            "stalled_after_16kb"
+        );
+        assert_eq!(classify_stream_failure(8_192, 65_536, true), "timeout");
+        assert_eq!(classify_stream_failure(65_536, 65_536, true), "timeout");
     }
 
     #[test]
@@ -201,7 +495,6 @@ mod tests {
         assert_ne!(picked.id, "a");
         assert_ne!(picked.host, "10.0.0.1");
         assert_eq!(picked.id, "c");
-        assert!(pick_next_outbound(&nodes, 0, &HashSet::new(), false).is_some());
         let all: HashSet<String> = ["b", "c", "d"].iter().map(|id| id.to_string()).collect();
         assert!(pick_next_outbound(&nodes, 0, &all, true).is_none());
         assert!(pick_next_outbound(&nodes[..1], 0, &HashSet::new(), true).is_none());

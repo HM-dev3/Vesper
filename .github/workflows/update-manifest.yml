@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      SING_BOX_VERSION: "1.14.10"
-      SING_BOX_SHA256: "735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef"
+      SING_BOX_VERSION: "1.14.11"
+      SING_BOX_SHA256: "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

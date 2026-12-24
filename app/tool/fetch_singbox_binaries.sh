@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="1.14.10"
-ZIP_SHA="d7511909646e200c4e37ca518755d9c111d890eb41db7314e88c92c5f8005a77"
-EXE_SHA="60b7336156e510111d69ebe58a82d3cef4f96450ee1c4aa65927bd2c4bf4f663"
+VERSION="1.14.11"
+ZIP_SHA="8cccfc8e6c8f1fe5c52095f62140b86c0b507a94b94010db4281b7dec7c27405"
+EXE_SHA="221a7ecb4e3caa723f77976ed4e085d625f54d776d1425492aeef4a90cb814d6"
 DEST="$ROOT/app/tool/vendor/windows-amd64"
 mkdir -p "$DEST"
 TMP="$(mktemp -d)"

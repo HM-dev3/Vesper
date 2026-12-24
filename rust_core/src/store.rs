@@ -4,11 +4,21 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use crate::models::{AppFirewallRule, PingResult, Preferences};
 
 const PREFERENCES_KEY: &str = "preferences";
 const MAX_PING_ROWS: i64 = 5_000;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NetworkProfile {
+    pub fingerprint: String,
+    pub winning_class: String,
+    #[serde(default)]
+    pub node_ids: Vec<String>,
+    pub updated_at: u64,
+}
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -75,6 +85,12 @@ impl Store {
                 allow_wifi INTEGER NOT NULL,
                 allow_mobile INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS network_profiles (
+                fingerprint TEXT PRIMARY KEY NOT NULL,
+                winning_class TEXT NOT NULL,
+                node_ids TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
             "#,
         )?;
         Ok(Self {
@@ -116,6 +132,48 @@ impl Store {
     pub fn kv_delete(&self, key: &str) -> Result<()> {
         let conn = self.connection();
         conn.execute("DELETE FROM kv WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+
+    pub fn network_profile(&self, fingerprint: &str) -> Result<Option<NetworkProfile>> {
+        let conn = self.connection();
+        let row = conn
+            .query_row(
+                "SELECT winning_class, node_ids, updated_at FROM network_profiles WHERE fingerprint = ?1",
+                params![fingerprint],
+                |row| {
+                    let winning_class: String = row.get(0)?;
+                    let node_ids: String = row.get(1)?;
+                    let updated_at: i64 = row.get(2)?;
+                    Ok((winning_class, node_ids, updated_at))
+                },
+            )
+            .optional()?;
+        Ok(
+            row.map(|(winning_class, node_ids, updated_at)| NetworkProfile {
+                fingerprint: fingerprint.to_string(),
+                winning_class,
+                node_ids: serde_json::from_str(&node_ids).unwrap_or_default(),
+                updated_at: updated_at.max(0) as u64,
+            }),
+        )
+    }
+
+    pub fn save_network_profile(&self, profile: &NetworkProfile) -> Result<()> {
+        let conn = self.connection();
+        let node_ids = serde_json::to_string(&profile.node_ids)?;
+        conn.execute(
+            "INSERT INTO network_profiles (fingerprint, winning_class, node_ids, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(fingerprint) DO UPDATE SET winning_class = excluded.winning_class,
+             node_ids = excluded.node_ids, updated_at = excluded.updated_at",
+            params![
+                profile.fingerprint,
+                profile.winning_class,
+                node_ids,
+                profile.updated_at as i64
+            ],
+        )?;
         Ok(())
     }
 
@@ -453,6 +511,29 @@ mod tests {
         assert_eq!(cached.body, b"{\"x\":1}");
         assert_eq!(cached.fetched_at, 42);
         assert_eq!(cached.key_id, "abcdabcdabcdabcd");
+    }
+
+    #[test]
+    fn network_profiles_round_trip_and_upsert() {
+        let (_dir, store) = store();
+        assert!(store.network_profile("net-a").unwrap().is_none());
+        let profile = NetworkProfile {
+            fingerprint: "net-a".into(),
+            winning_class: "quic".into(),
+            node_ids: vec!["n1".into(), "n2".into()],
+            updated_at: 123,
+        };
+        store.save_network_profile(&profile).unwrap();
+        assert_eq!(store.network_profile("net-a").unwrap().unwrap(), profile);
+        let updated = NetworkProfile {
+            fingerprint: "net-a".into(),
+            winning_class: "warp".into(),
+            node_ids: Vec::new(),
+            updated_at: 456,
+        };
+        store.save_network_profile(&updated).unwrap();
+        assert_eq!(store.network_profile("net-a").unwrap().unwrap(), updated);
+        assert!(store.network_profile("net-b").unwrap().is_none());
     }
 
     #[test]

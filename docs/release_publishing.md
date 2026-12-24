@@ -11,9 +11,9 @@ The private seeds are gitignored and must be backed up offline. Only the derived
 
 ```powershell
 pwsh app/tool/sign_version_manifest.ps1 `
-  -Version 1.1.0 -LatestBuild 2 `
-  -AndroidUrl https://github.com/HM-dev3/Vesper/releases/download/v1.1.0/vesper-v1.1.0-arm64-v8a.apk `
-  -WindowsUrl https://github.com/HM-dev3/Vesper/releases/download/v1.1.0/Vesper-Setup-1.1.0-x64.exe `
+  -Version 1.1.1 -LatestBuild 3 `
+  -AndroidUrl https://github.com/HM-dev3/Vesper/releases/download/v1.1.1/vesper-v1.1.1-arm64-v8a.apk `
+  -WindowsUrl https://github.com/HM-dev3/Vesper/releases/download/v1.1.1/Vesper-Setup-1.1.1-x64.exe `
   -NotesEn "Security and performance update." `
   -NotesFaAf "به‌روزرسانی امنیتی و عملکردی."
 ```
@@ -24,13 +24,13 @@ The helper writes `release_utc = now (UTC)` and `deadline_utc = now + 7 days (UT
 
 ```json
 {
-  "latest_version": "1.1.0",
-  "latest_build": 2,
+  "latest_version": "1.1.1",
+  "latest_build": 3,
   "release_utc": "2026-12-02T18:00:00Z",
   "deadline_utc": "2026-12-09T18:00:00Z",
   "release_page_url": "https://github.com/HM-dev3/Vesper/releases/latest",
-  "android_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.0/vesper-v1.1.0-arm64-v8a.apk",
-  "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.0/Vesper-Setup-1.1.0-x64.exe",
+  "android_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.1/vesper-v1.1.1-arm64-v8a.apk",
+  "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.1/Vesper-Setup-1.1.1-x64.exe",
   "notes_en": "…",
   "notes_fa_af": "…"
 }

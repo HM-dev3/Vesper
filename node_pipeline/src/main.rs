@@ -50,6 +50,15 @@ struct Cli {
 
     #[arg(long, default_value_t = 1500, value_parser = clap::value_parser!(u64).range(200..=10_000))]
     reach_timeout_ms: u64,
+
+    #[arg(long)]
+    rerank_from: Option<PathBuf>,
+
+    #[arg(long, default_value_t = 0)]
+    nodes_per_location: usize,
+
+    #[arg(long, default_value_t = 0)]
+    max_emitted_nodes: usize,
 }
 
 fn init_tracing() {
@@ -105,10 +114,18 @@ async fn run_cli() -> Result<()> {
         verify_budget: Duration::from_secs(cli.verify_budget_secs),
         max_verify: cli.max_verify,
         reach_timeout: Duration::from_millis(cli.reach_timeout_ms),
+        nodes_per_location: cli.nodes_per_location,
+        max_emit_nodes: cli.max_emitted_nodes,
     };
-    run::execute(options)
-        .await
-        .context("directory build failed")?;
+    if let Some(path) = cli.rerank_from {
+        run::execute_rerank(&options, &path)
+            .await
+            .context("offline rerank failed")?;
+    } else {
+        run::execute(options)
+            .await
+            .context("directory build failed")?;
+    }
     Ok(())
 }
 

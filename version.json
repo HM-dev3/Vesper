@@ -1,11 +1,10 @@
 {
-    "latest_version":  "1.1.0",
-    "release_utc":  "2026-12-23T10:48:45Z",
-    "deadline_utc":  "2026-12-30T10:48:45Z",
-    "release_page_url":  "https://github.com/HM-dev3/Vesper/releases/latest",
-    "latest_build":  2,
-    "android_download_url":  "https://github.com/HM-dev3/Vesper/releases/latest",
-    "windows_download_url":  "https://github.com/HM-dev3/Vesper/releases/download/v1.1.0/Vesper-Setup-1.1.0-x64.exe",
-    "notes_en":  "Vesper 1.1.0 adds Stealth Bypass for Russia \u0026 Iran, a zero-MITM strong server pool, 3-second Auto-Heal, Regional Direct Bypass, a 2-toggle per-app Wi-Fi / Mobile Data firewall, and the one-time Support prompt on Android and Windows.",
-    "notes_fa_af":  "وسپر ۱.۱.۰ عبور مخفیانه برای روسیه و ایران، فهرست سرورهای قوی بدون MITM، ترمیم خودکار ۳ ثانیه‌ای، عبور مستقیم منطقه‌ای و فایروال برنامه‌ها با دو کلید وای‌فای و داده موبایل را در اندروید و ویندوز اضافه می‌کند."
+    "latest_version": "1.1.1",
+    "latest_build": 3,
+    "release_utc": "2026-12-24T09:47:57Z",
+    "deadline_utc": "2026-12-31T09:47:57Z",
+    "release_page_url": "https://github.com/HM-dev3/Vesper/releases/latest",
+    "android_download_url": "https://github.com/HM-dev3/Vesper/releases/latest",
+    "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.1/Vesper-Setup-1.1.1-x64.exe",
+    "notes_en": "Vesper 1.1.1 delivers the 2x speed overhaul: fast Hyper-Race connects in about a second, zero-config multi-protocol routing across Cloudflare WARP, Hysteria2, VLESS Reality and record-fragmented TLS, a freshly verified zero-MITM server directory with stale-mirror protection, a 3-second Auto-Heal watchdog, and fixes for legacy Shadowsocks locations, manual location hangs and stale directory downgrades."
 }

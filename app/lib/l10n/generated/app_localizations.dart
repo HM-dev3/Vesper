@@ -795,102 +795,6 @@ abstract class AppLocalizations {
   /// **'Restrict apps on Wi-Fi or Mobile Data'**
   String get firewallRestrictApps;
 
-  /// No description provided for @stealthBypassTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Stealth Bypass'**
-  String get stealthBypassTitle;
-
-  /// No description provided for @stealthAuto.
-  ///
-  /// In en, this message translates to:
-  /// **'Auto'**
-  String get stealthAuto;
-
-  /// No description provided for @stealthMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Stealth'**
-  String get stealthMode;
-
-  /// No description provided for @stealthArmed.
-  ///
-  /// In en, this message translates to:
-  /// **'Stealth · armed'**
-  String get stealthArmed;
-
-  /// No description provided for @stealthRussiaIran.
-  ///
-  /// In en, this message translates to:
-  /// **'Stealth · Russia & Iran'**
-  String get stealthRussiaIran;
-
-  /// No description provided for @stealthAutoHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Engages Stealth Bypass automatically if the first handshake fails or stalls.'**
-  String get stealthAutoHint;
-
-  /// No description provided for @stealthModeHint.
-  ///
-  /// In en, this message translates to:
-  /// **'DPI Bypass for Russia & Iran · prefers VLESS Reality, Hysteria2, TUIC and SS-2022 with TLS fragmentation.'**
-  String get stealthModeHint;
-
-  /// No description provided for @regionalBypassTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Regional Direct Bypass'**
-  String get regionalBypassTitle;
-
-  /// No description provided for @regionalOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Off'**
-  String get regionalOff;
-
-  /// No description provided for @regionalRussia.
-  ///
-  /// In en, this message translates to:
-  /// **'Russia'**
-  String get regionalRussia;
-
-  /// No description provided for @regionalIran.
-  ///
-  /// In en, this message translates to:
-  /// **'Iran'**
-  String get regionalIran;
-
-  /// No description provided for @regionalLan.
-  ///
-  /// In en, this message translates to:
-  /// **'LAN'**
-  String get regionalLan;
-
-  /// No description provided for @regionalOffHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Route All · every site exits through the encrypted tunnel.'**
-  String get regionalOffHint;
-
-  /// No description provided for @regionalRuHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Russia Direct · .ru, .рф and Russian banks & government sites stay direct. Local LAN & private networks always stay direct.'**
-  String get regionalRuHint;
-
-  /// No description provided for @regionalIrHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Iran Direct · .ir and Iranian banks & domestic services stay direct. Local LAN & private networks always stay direct.'**
-  String get regionalIrHint;
-
-  /// No description provided for @regionalLanHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Local LAN & Private · only local and private networks stay direct.'**
-  String get regionalLanHint;
-
   /// No description provided for @shortcutFirewall.
   ///
   /// In en, this message translates to:
@@ -902,6 +806,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'App Firewall · {count} apps restricted'**
   String firewallRestrictedCount(String count);
+
+  /// No description provided for @diagnose.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnose'**
+  String get diagnose;
+
+  /// No description provided for @connectionTestSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection Test'**
+  String get connectionTestSection;
+
+  /// No description provided for @runConnectionTestCopyReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Connection Test & Copy Report'**
+  String get runConnectionTestCopyReport;
+
+  /// No description provided for @copyDiagnosticReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Report'**
+  String get copyDiagnosticReport;
+
+  /// No description provided for @copiedDiagnosticReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get copiedDiagnosticReport;
+
+  /// No description provided for @runDiagnosticAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Again'**
+  String get runDiagnosticAgain;
+
+  /// No description provided for @diagnosticRunningHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Running live 10-second connection test…'**
+  String get diagnosticRunningHint;
+
+  /// No description provided for @diagnosticFailedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection test failed — check network and retry.'**
+  String get diagnosticFailedHint;
 }
 
 class _AppLocalizationsDelegate

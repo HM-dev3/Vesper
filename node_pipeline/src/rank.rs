@@ -11,13 +11,13 @@ use crate::uptime::UptimeState;
 use crate::verify::VerifiedNode;
 
 /// Cities kept per country. Cities beyond this are dropped by quality rank.
-pub const CITIES_PER_COUNTRY: usize = 4;
+pub const CITIES_PER_COUNTRY: usize = 6;
 /// Redundant servers kept per city. Failover inside a city needs spares, so a
 /// single flaky public server can no longer take a whole location down.
 pub const NODES_PER_LOCATION: usize = 4;
 /// Global cap on emitted servers; keeps the signed manifest well under the
 /// 4 MiB loader limit while shipping every verified city.
-pub const MAX_EMITTED_NODES: usize = 160;
+pub const MAX_EMITTED_NODES: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum QualityTier {
@@ -32,6 +32,8 @@ pub struct Candidate {
     pub tier: LocationTier,
     pub quality: QualityTier,
     pub uptime_ratio: f32,
+    pub asn_group: String,
+    pub tspu_throttled_asn: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -58,9 +60,13 @@ pub struct RankStats {
     pub emitted_nodes: usize,
     pub emitted_locations: usize,
     pub dropped_by_bucket_cap: usize,
+    pub pruned_single_node_locations: usize,
     pub tier_bucket_counts: BTreeMap<String, u32>,
     pub tier_node_counts: BTreeMap<String, u32>,
     pub protocol_counts: BTreeMap<String, u64>,
+    pub transport_counts: BTreeMap<String, u64>,
+    pub non_throttled_asn_nodes: usize,
+    pub throttled_asn_nodes: usize,
     pub live_country_codes: Vec<String>,
     pub live_cities: Vec<LiveCity>,
     pub strict_candidates: usize,
@@ -90,12 +96,26 @@ pub fn select_candidates(
             });
             continue;
         }
-        let quality = if node.throughput_kbps >= 800
-            && node.jitter_ms <= 100
+        let (rolling_uptime, uptime_samples) = uptime.rolling(&node_id);
+        if uptime_samples >= 3 && rolling_uptime < 0.80 {
+            rejects.push(ScoreReject {
+                node_id,
+                code: "rolling_uptime",
+                detail: format!(
+                    "{}% rolling uptime across {} runs is below the 80% floor",
+                    (rolling_uptime * 100.0).round() as u32,
+                    uptime_samples
+                ),
+            });
+            continue;
+        }
+        let quality = if node.throughput_kbps >= 2_500
+            && node.jitter_ms <= 60
+            && node.latency_ms <= 250
             && node.readiness_ms <= 1_800
         {
             Some(QualityTier::Strict)
-        } else if node.throughput_kbps >= 500 && node.jitter_ms <= 150 && node.readiness_ms <= 2_000
+        } else if node.throughput_kbps >= 800 && node.jitter_ms <= 100 && node.readiness_ms <= 3_500
         {
             Some(QualityTier::Relaxed)
         } else {
@@ -145,36 +165,20 @@ pub fn select_candidates(
             continue;
         }
         let uptime_ratio = uptime.ratio(&node_id);
+        let exit_ip = node.exit_ip.clone();
+        let (asn_group, tspu_throttled_asn) = vpn_core::diversity::static_asn_group(&exit_ip)
+            .unwrap_or_else(|| (format!("ip:{exit_ip}"), false));
         candidates.push(Candidate {
             verified: node,
             geo: location,
             tier,
             quality,
             uptime_ratio,
+            asn_group,
+            tspu_throttled_asn,
         });
     }
-    let max_throughput = candidates
-        .iter()
-        .map(|candidate| candidate.verified.throughput_kbps)
-        .max()
-        .unwrap_or(0);
-    let speed_floor = if max_throughput >= 800 { 500 } else { 0 };
-    let mut kept = Vec::with_capacity(candidates.len());
-    for candidate in candidates {
-        if speed_floor > 0 && candidate.verified.throughput_kbps < speed_floor {
-            rejects.push(ScoreReject {
-                node_id: candidate.verified.draft.node_id(),
-                code: "speed_floor",
-                detail: format!(
-                    "{} KB/s is below the {} KB/s floor while faster nodes exist",
-                    candidate.verified.throughput_kbps, speed_floor
-                ),
-            });
-            continue;
-        }
-        kept.push(candidate);
-    }
-    (kept, rejects)
+    (candidates, rejects)
 }
 
 pub fn protocol_label(protocol: ProtocolKind) -> &'static str {
@@ -217,12 +221,101 @@ fn quantize_score(value: f32) -> u32 {
     (value.clamp(0.0, 1.0) * 1_000_000.0).round() as u32
 }
 
+fn transport_priority(node: &EndpointNode) -> u8 {
+    match node.protocol {
+        ProtocolKind::VlessReality
+            if vpn_core::diversity::has_non_raw_transport(&node.config)
+                && (node.config.reality_public_key.is_some() || node.config.tls == Some(true)) =>
+        {
+            0
+        }
+        ProtocolKind::Hysteria2 => 1,
+        ProtocolKind::VlessReality if node.config.reality_public_key.is_some() => 2,
+        ProtocolKind::Trojan if node.stealth_capable => 3,
+        ProtocolKind::Tuic => 3,
+        ProtocolKind::Shadowsocks if node.stealth_capable => 3,
+        ProtocolKind::VlessReality if node.config.tls == Some(true) => 4,
+        ProtocolKind::Wireguard => 5,
+        _ => 6,
+    }
+}
+
+fn select_diverse_bucket(sorted: &[EndpointNode], cap: usize) -> Vec<EndpointNode> {
+    let mut picked: Vec<EndpointNode> = Vec::new();
+    let mut used_ids: HashSet<String> = HashSet::new();
+    let mut used_hosts: HashSet<String> = HashSet::new();
+    let mut used_transports: HashSet<String> = HashSet::new();
+
+    for node in sorted {
+        if picked.len() >= cap {
+            break;
+        }
+        let host_key = if node.exit_ip.is_empty() {
+            node.host.clone()
+        } else {
+            node.exit_ip.clone()
+        };
+        if !used_hosts.contains(&host_key) && !used_transports.contains(&node.transport) {
+            used_ids.insert(node.id.clone());
+            used_hosts.insert(host_key);
+            used_transports.insert(node.transport.clone());
+            picked.push(node.clone());
+        }
+    }
+    for node in sorted {
+        if picked.len() >= cap {
+            break;
+        }
+        let host_key = if node.exit_ip.is_empty() {
+            node.host.clone()
+        } else {
+            node.exit_ip.clone()
+        };
+        if !used_ids.contains(&node.id) && !used_hosts.contains(&host_key) {
+            used_ids.insert(node.id.clone());
+            used_hosts.insert(host_key);
+            picked.push(node.clone());
+        }
+    }
+    for node in sorted {
+        if picked.len() >= cap {
+            break;
+        }
+        if !used_ids.contains(&node.id) {
+            used_ids.insert(node.id.clone());
+            picked.push(node.clone());
+        }
+    }
+    picked
+}
+
 pub fn assemble(
     candidates: Vec<Candidate>,
     tiers: &Tiers,
     now: u64,
     key_id: String,
 ) -> (Manifest, RankStats) {
+    assemble_with_limits(candidates, tiers, now, key_id, 0, 0)
+}
+
+pub fn assemble_with_limits(
+    candidates: Vec<Candidate>,
+    tiers: &Tiers,
+    now: u64,
+    key_id: String,
+    nodes_per_location: usize,
+    max_emit_nodes: usize,
+) -> (Manifest, RankStats) {
+    let nodes_per_loc_cap = if nodes_per_location == 0 {
+        NODES_PER_LOCATION
+    } else {
+        nodes_per_location.clamp(1, vpn_core::MAX_NODES_PER_LOCATION)
+    };
+    let max_nodes_cap = if max_emit_nodes == 0 {
+        MAX_EMITTED_NODES
+    } else {
+        max_emit_nodes.max(1)
+    };
     let candidate_locations = candidates
         .iter()
         .map(|candidate| {
@@ -310,6 +403,12 @@ pub fn assemble(
             exit_ip: node.exit_ip.clone(),
             verified_at: now,
             config: node.draft.config.clone(),
+            transport: vpn_core::diversity::transport_tag_for(
+                node.draft.protocol,
+                &node.draft.config,
+            ),
+            asn_group: candidate.asn_group.clone(),
+            tspu_throttled_asn: candidate.tspu_throttled_asn,
         };
 
         let key = (
@@ -335,7 +434,7 @@ pub fn assemble(
             .push(endpoint);
     }
 
-    let mut country_rank: BTreeMap<String, Vec<(String, u32, u32)>> = BTreeMap::new();
+    let mut country_rank: BTreeMap<String, Vec<(String, u32, u32, u32)>> = BTreeMap::new();
     for ((country, city), (bucket, _)) in buckets.iter() {
         let best_latency = bucket
             .nodes
@@ -348,22 +447,30 @@ pub fn assemble(
             .iter()
             .map(|node| node.quality_score)
             .fold(0.0f32, f32::max);
+        let diverse_count = bucket
+            .nodes
+            .iter()
+            .filter(|node| transport_priority(node) <= 3)
+            .count()
+            .min(3) as u32;
         country_rank.entry(country.clone()).or_default().push((
             city.clone(),
-            best_latency,
+            diverse_count,
             quantize_score(best_score),
+            best_latency,
         ));
     }
     let mut allowed: HashSet<(String, String)> = HashSet::new();
     for (country, mut cities) in country_rank {
         cities.sort_by(|left, right| {
             right
-                .2
-                .cmp(&left.2)
-                .then_with(|| left.1.cmp(&right.1))
+                .1
+                .cmp(&left.1)
+                .then_with(|| right.2.cmp(&left.2))
+                .then_with(|| left.3.cmp(&right.3))
                 .then_with(|| left.0.cmp(&right.0))
         });
-        for (city, _, _) in cities.into_iter().take(CITIES_PER_COUNTRY) {
+        for (city, _, _, _) in cities.into_iter().take(CITIES_PER_COUNTRY) {
             allowed.insert((country.clone(), city));
         }
     }
@@ -375,16 +482,21 @@ pub fn assemble(
 
     for (_, (mut bucket, tier)) in buckets {
         bucket.nodes.sort_by(|left, right| {
-            qualities
-                .get(&left.id)
-                .copied()
-                .unwrap_or(QualityTier::Relaxed)
-                .cmp(
-                    &qualities
-                        .get(&right.id)
+            transport_priority(left)
+                .cmp(&transport_priority(right))
+                .then_with(|| left.tspu_throttled_asn.cmp(&right.tspu_throttled_asn))
+                .then_with(|| {
+                    qualities
+                        .get(&left.id)
                         .copied()
-                        .unwrap_or(QualityTier::Relaxed),
-                )
+                        .unwrap_or(QualityTier::Relaxed)
+                        .cmp(
+                            &qualities
+                                .get(&right.id)
+                                .copied()
+                                .unwrap_or(QualityTier::Relaxed),
+                        )
+                })
                 .then_with(|| {
                     right
                         .quality_score
@@ -395,7 +507,7 @@ pub fn assemble(
                 .then_with(|| left.id.cmp(&right.id))
         });
         let before = bucket.nodes.len();
-        bucket.nodes.truncate(NODES_PER_LOCATION);
+        bucket.nodes = select_diverse_bucket(&bucket.nodes, nodes_per_loc_cap);
         stats.dropped_by_bucket_cap += before - bucket.nodes.len();
 
         let tier_key = format!("tier{}", tier.as_u8());
@@ -452,7 +564,7 @@ pub fn assemble(
         .iter()
         .map(|location| location.nodes.len() as u32)
         .sum::<u32>();
-    if total_nodes as usize > MAX_EMITTED_NODES {
+    if total_nodes as usize > max_nodes_cap {
         let mut ranked: Vec<(usize, usize, QualityTier, f32, u32)> = Vec::new();
         for (location_index, location) in locations.iter().enumerate() {
             for (node_index, node) in location.nodes.iter().enumerate() {
@@ -469,8 +581,9 @@ pub fn assemble(
             }
         }
         ranked.sort_by(|left, right| {
-            left.2
-                .cmp(&right.2)
+            transport_priority(&locations[left.0].nodes[left.1])
+                .cmp(&transport_priority(&locations[right.0].nodes[right.1]))
+                .then_with(|| left.2.cmp(&right.2))
                 .then_with(|| {
                     right
                         .3
@@ -482,7 +595,7 @@ pub fn assemble(
                 .then_with(|| left.1.cmp(&right.1))
         });
         let mut keep: HashSet<(usize, usize)> = HashSet::new();
-        for (location_index, node_index, _, _, _) in ranked.into_iter().take(MAX_EMITTED_NODES) {
+        for (location_index, node_index, _, _, _) in ranked.into_iter().take(max_nodes_cap) {
             keep.insert((location_index, node_index));
         }
         for (location_index, location) in locations.iter_mut().enumerate() {
@@ -542,6 +655,96 @@ pub fn assemble(
             });
         }
     }
+    let mut pruned_single_node = 0usize;
+    locations.retain(|location| {
+        let distinct_ips: HashSet<String> = location
+            .nodes
+            .iter()
+            .map(|node| {
+                if !node.exit_ip.trim().is_empty() {
+                    node.exit_ip.trim().to_string()
+                } else {
+                    node.host.trim().to_string()
+                }
+            })
+            .collect();
+        let keep = location.nodes.len() >= 2 && distinct_ips.len() >= 2;
+        if !keep {
+            pruned_single_node += 1;
+        }
+        keep
+    });
+    if pruned_single_node > 0 {
+        total_nodes = locations
+            .iter()
+            .map(|location| location.nodes.len() as u32)
+            .sum::<u32>();
+        stats.tier_bucket_counts.clear();
+        stats.tier_node_counts.clear();
+        stats.protocol_counts.clear();
+        stats.emitted_strict = 0;
+        stats.emitted_relaxed = 0;
+        countries.clear();
+        live_cities.clear();
+        for location in &locations {
+            let tier_key = format!("tier{}", location.tier.as_u8());
+            *stats
+                .tier_bucket_counts
+                .entry(tier_key.clone())
+                .or_default() += 1;
+            *stats.tier_node_counts.entry(tier_key).or_default() += location.nodes.len() as u32;
+            for node in &location.nodes {
+                *stats
+                    .protocol_counts
+                    .entry(node.protocol.as_str().to_string())
+                    .or_default() += 1;
+                match qualities
+                    .get(&node.id)
+                    .copied()
+                    .unwrap_or(QualityTier::Relaxed)
+                {
+                    QualityTier::Strict => stats.emitted_strict += 1,
+                    QualityTier::Relaxed => stats.emitted_relaxed += 1,
+                }
+            }
+            countries.insert(location.country_code.clone());
+            live_cities.push(LiveCity {
+                country_code: location.country_code.clone(),
+                country_name: location.country_name.clone(),
+                city: location.city.clone(),
+                tier: location.tier,
+                nodes: location.nodes.len() as u32,
+                best_latency_ms: location
+                    .nodes
+                    .iter()
+                    .map(|node| node.latency_ms)
+                    .min()
+                    .unwrap_or(0),
+            });
+        }
+    }
+    stats.pruned_single_node_locations = pruned_single_node;
+    let mut transport_counts: BTreeMap<String, u64> = BTreeMap::new();
+    let mut non_throttled = 0usize;
+    let mut throttled = 0usize;
+    for location in &locations {
+        for node in &location.nodes {
+            let tag = if node.transport.is_empty() {
+                vpn_core::diversity::transport_tag_for(node.protocol, &node.config)
+            } else {
+                node.transport.clone()
+            };
+            *transport_counts.entry(tag).or_insert(0) += 1;
+            if node.tspu_throttled_asn {
+                throttled += 1;
+            } else {
+                non_throttled += 1;
+            }
+        }
+    }
+    stats.transport_counts = transport_counts;
+    stats.non_throttled_asn_nodes = non_throttled;
+    stats.throttled_asn_nodes = throttled;
     stats.emitted_nodes = total_nodes as usize;
     stats.emitted_locations = locations.len();
     stats.live_country_codes = countries.into_iter().collect();
@@ -610,13 +813,14 @@ mod tests {
             },
         };
         let draft = NodeDraft::new("test", 0, host, 443, protocol, None, config).unwrap();
+        let octet = (host.bytes().map(|byte| byte as u32).sum::<u32>() % 240) + 5;
         VerifiedNode {
             draft,
             latency_ms: latency,
             jitter_ms: jitter,
             readiness_ms: 900,
             throughput_kbps: 1_200,
-            exit_ip: "203.0.113.7".into(),
+            exit_ip: format!("203.0.113.{octet}"),
         }
     }
 
@@ -627,6 +831,8 @@ mod tests {
             tier,
             quality: QualityTier::Strict,
             uptime_ratio: 0.75,
+            asn_group: "as-test".into(),
+            tspu_throttled_asn: false,
         }
     }
 
@@ -707,11 +913,18 @@ mod tests {
 
     #[test]
     fn emitted_scores_and_uptime_stay_in_range() {
-        let candidates = vec![candidate(
-            location("Tokyo"),
-            LocationTier::Tier1,
-            verified("tokyo.example.com", 75, 9, ProtocolKind::Hysteria2),
-        )];
+        let candidates = vec![
+            candidate(
+                location("Tokyo"),
+                LocationTier::Tier1,
+                verified("tokyo.example.com", 75, 9, ProtocolKind::Hysteria2),
+            ),
+            candidate(
+                location("Tokyo"),
+                LocationTier::Tier1,
+                verified("tokyo-b.example.com", 80, 9, ProtocolKind::Hysteria2),
+            ),
+        ];
         let (manifest, _) = assemble(
             candidates,
             &tiers(),
@@ -734,6 +947,89 @@ mod tests {
         let tiers = tiers();
         assert!(360 > tiers.latency_cap_ms(LocationTier::Tier1));
         assert!(360 <= tiers.latency_cap_ms(LocationTier::Tier2));
+    }
+
+    #[test]
+    fn bucket_selection_prefers_diverse_transports_over_repeated_legacy_ss() {
+        let mut candidates = Vec::new();
+        for i in 0..6 {
+            let mut c = candidate(
+                location("Frankfurt am Main"),
+                LocationTier::Tier1,
+                verified(
+                    &format!("ss{i}.example.com"),
+                    40,
+                    2,
+                    ProtocolKind::Shadowsocks,
+                ),
+            );
+            c.verified.throughput_kbps = 12_000;
+            c.quality = QualityTier::Strict;
+            candidates.push(c);
+        }
+        let hy = candidate(
+            location("Frankfurt am Main"),
+            LocationTier::Tier1,
+            verified("hy.example.com", 90, 5, ProtocolKind::Hysteria2),
+        );
+        let grpc = {
+            let mut c = candidate(
+                location("Frankfurt am Main"),
+                LocationTier::Tier1,
+                verified("grpc.example.com", 70, 4, ProtocolKind::VlessReality),
+            );
+            c.verified.draft.config.network = Some("grpc".into());
+            c.verified.draft.config.service_name = Some("svc".into());
+            c.verified.draft.config.reality_public_key = Some("pk".into());
+            c.verified.draft.config.tls = Some(true);
+            c
+        };
+        candidates.push(hy);
+        candidates.push(grpc);
+        let (manifest, _) = assemble(
+            candidates,
+            &tiers(),
+            1_900_000_000,
+            "abcdabcdabcdabcd".into(),
+        );
+        let nodes = &manifest.locations[0].nodes;
+        assert_eq!(nodes.len(), NODES_PER_LOCATION);
+        assert!(nodes.iter().any(|n| n.protocol == ProtocolKind::Hysteria2));
+        assert!(nodes.iter().any(|n| n.transport == "grpc"));
+        assert_eq!(nodes[0].transport, "grpc");
+        assert_eq!(nodes[1].protocol, ProtocolKind::Hysteria2);
+    }
+
+    #[test]
+    fn single_node_locations_are_pruned_for_two_node_diversity() {
+        let solo = vec![candidate(
+            location("Tokyo"),
+            LocationTier::Tier1,
+            verified("solo.example.com", 75, 9, ProtocolKind::Hysteria2),
+        )];
+        let (manifest, stats) = assemble(solo, &tiers(), 1_900_000_000, "abcdabcdabcdabcd".into());
+        assert_eq!(manifest.total_locations, 0);
+        assert_eq!(manifest.total_nodes, 0);
+        assert_eq!(stats.pruned_single_node_locations, 1);
+
+        let mut same_ip = vec![
+            candidate(
+                location("Tokyo"),
+                LocationTier::Tier1,
+                verified("a.example.com", 75, 9, ProtocolKind::Hysteria2),
+            ),
+            candidate(
+                location("Tokyo"),
+                LocationTier::Tier1,
+                verified("b.example.com", 80, 9, ProtocolKind::Hysteria2),
+            ),
+        ];
+        same_ip[0].verified.exit_ip = "203.0.113.50".into();
+        same_ip[1].verified.exit_ip = "203.0.113.50".into();
+        let (manifest_same, stats_same) =
+            assemble(same_ip, &tiers(), 1_900_000_000, "abcdabcdabcdabcd".into());
+        assert_eq!(manifest_same.total_locations, 0);
+        assert_eq!(stats_same.pruned_single_node_locations, 1);
     }
 }
 

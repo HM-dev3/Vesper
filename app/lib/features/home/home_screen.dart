@@ -26,6 +26,7 @@ import '../../widgets/support_button.dart';
 import '../connect/dns_query_feed_screen.dart';
 import '../connect/dns_racer_sheet.dart';
 import '../firewall/app_firewall_screen.dart';
+import '../config/diagnostics_screen.dart';
 import '../../l10n/v_text.dart';
 import '../../l10n/app_locale.dart';
 
@@ -449,6 +450,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             const SizedBox(width: 8),
                             if (widget.showSocialsButton) ...[
                               const ConnectHubButton(),
+                              const SizedBox(width: 8),
+                            ],
+                            if (tunnel.snapshot.phase ==
+                                TunnelPhase.error) ...[
+                              GlassButton(
+                                label: 'Diagnose',
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => const DiagnosticsScreen(
+                                        autoRun: true,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                               const SizedBox(width: 8),
                             ],
                             _StatusPill(

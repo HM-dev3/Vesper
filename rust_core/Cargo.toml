@@ -17,7 +17,6 @@ ffi = [
     "dep:tokio",
     "dep:reqwest",
     "dep:rusqlite",
-    "dep:rustls",
     "dep:tokio-rustls",
     "dep:quinn",
     "dep:flate2",
@@ -52,13 +51,13 @@ chrono = { version = "0.4", features = ["serde"], optional = true }
 flate2 = { version = "1", optional = true }
 flutter_rust_bridge = { version = "=2.13.0", optional = true }
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"], optional = true }
-quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"], optional = true }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"], optional = true }
 rand = { version = "0.8", optional = true }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "socks", "json"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots-no-provider", "gzip", "socks", "json"], optional = true }
 rusqlite = { version = "0.32", features = ["bundled"], optional = true }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "process", "fs", "signal"], optional = true }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"], optional = true }
 x25519-dalek = { version = "2", features = ["static_secrets"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
@@ -68,6 +67,7 @@ rqrr = "0.8"
 windows-sys = { version = "0.59", optional = true, features = [
     "Win32_Foundation",
     "Win32_Networking_WinInet",
+    "Win32_Networking_WinSock",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_NetworkManagement_WiFi",

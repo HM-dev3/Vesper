@@ -15,16 +15,22 @@ abstract final class AppConfig {
 
   static final List<String> manifestMirrors = <String>[
     defaultManifestUrl,
-    _decode([
-    104, 116, 116, 112, 115, 58, 47, 47, 104, 109, 45, 100, 101, 118, 51, 46, 103, 105, 116, 104, 117, 98, 46, 105, 111, 47, 86, 101, 115, 112, 101, 114, 47, 109, 97, 110, 105, 102, 101, 115, 116, 46, 106, 115, 111, 110,
-  ]),
-    _decode([
-    104, 116, 116, 112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108, 105, 118, 114, 46, 110, 101, 116, 47, 103, 104, 47, 72, 77, 45, 100, 101, 118, 51, 47, 86, 101, 115, 112, 101, 114, 64, 103, 104, 45, 112, 97, 103, 101, 115, 47, 109, 97, 110, 105, 102, 101, 115, 116, 46, 106, 115, 111, 110,
-  ]),
+    'https://hm-dev3.github.io/Vesper/manifest.json',
+    'https://raw.githubusercontent.com/HM-dev3/Vesper/gh-pages/manifest.json',
+    'https://cdn.jsdelivr.net/gh/HM-dev3/Vesper@gh-pages/manifest.json',
   ];
 
+  static List<String> get versionMirrors => <String>[
+        'https://hasibm.com/vesper/version.json',
+        'https://hm-dev3.github.io/Vesper/version.json',
+        'https://raw.githubusercontent.com/HM-dev3/Vesper/gh-pages/version.json',
+        'https://cdn.jsdelivr.net/gh/HM-dev3/Vesper@gh-pages/version.json',
+        'https://raw.githubusercontent.com/HM-dev3/Vesper/main/version.json',
+        'https://cdn.jsdelivr.net/gh/HM-dev3/Vesper@main/version.json',
+      ];
+
   static const String productName = 'Vesper';
-  static const String version = '1.1.0';
+  static const String version = '1.1.1';
   static const String tagline = 'Verifiable privacy, quietly engineered.';
 
   static const Duration directoryFreshness = Duration(minutes: 15);

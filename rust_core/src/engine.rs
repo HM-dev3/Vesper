@@ -5,11 +5,11 @@ use std::process::Command;
 use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 
-pub const PINNED_ENGINE_VERSION: &str = "1.14.10";
+pub const PINNED_ENGINE_VERSION: &str = "1.14.11";
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 pub const PINNED_ENGINE_SHA256: &str =
-    "60b7336156e510111d69ebe58a82d3cef4f96450ee1c4aa65927bd2c4bf4f663";
+    "221a7ecb4e3caa723f77976ed4e085d625f54d776d1425492aeef4a90cb814d6";
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub const PINNED_ENGINE_SHA256: &str = "";
@@ -73,6 +73,28 @@ pub fn engine_binary_path() -> Result<PathBuf> {
     bail!(
         "sing-box {PINNED_ENGINE_VERSION} is not bundled beside the app. Run app/tool/fetch_singbox_binaries.ps1 (Windows) or .sh before building."
     )
+}
+
+fn engine_cache() -> &'static std::sync::Mutex<Option<Result<EngineInfo, String>>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<Result<EngineInfo, String>>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+pub fn cached_engine() -> Result<EngineInfo> {
+    let mut cache = engine_cache()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if let Some(existing) = cache.as_ref() {
+        return existing.clone().map_err(anyhow::Error::msg);
+    }
+    let result = discover_engine();
+    let cached = match &result {
+        Ok(info) => Ok(info.clone()),
+        Err(error) => Err(format!("{error:#}")),
+    };
+    *cache = Some(cached);
+    result
 }
 
 pub fn discover_engine() -> Result<EngineInfo> {

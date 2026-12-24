@@ -5,6 +5,7 @@ pub mod vpngate;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vpn_core::uri::{credential_hash, is_uuid};
 pub(crate) use vpn_core::uri::{decode_base64_flexible, normalize_host};
@@ -12,7 +13,7 @@ use vpn_core::{NodeConfig, ProtocolKind};
 
 use crate::config::SourceKind;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NodeDraft {
     pub source_id: String,
     pub source_rank: usize,

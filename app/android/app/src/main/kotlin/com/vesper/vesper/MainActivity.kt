@@ -205,6 +205,39 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            "diagnosticHostInfo" -> {
+                val transport = runCatching { activeTransportName() }.getOrDefault("unknown")
+                val engineVersion = runCatching { io.vesper.libbox.Libbox.version() }.getOrDefault("1.14.11")
+                result.success(
+                    mapOf<String, Any>(
+                        "osRelease" to (Build.VERSION.RELEASE ?: ""),
+                        "sdkInt" to Build.VERSION.SDK_INT,
+                        "transport" to transport,
+                        "engineVersion" to engineVersion,
+                    ),
+                )
+            }
+
+            "runProtocolDiagnostics" -> {
+                val args = arguments as? Map<*, *>
+                val configJson = args?.get("configJson") as? String ?: ""
+                val targetsJson = args?.get("targetsJson") as? String ?: "[]"
+                ioExecutor.execute {
+                    val response = runCatching {
+                        ConnectionDiagnosticsRunner().run(this, configJson, targetsJson)
+                    }.getOrElse { error ->
+                        android.util.Log.e("MainActivity", "runProtocolDiagnostics failed", error)
+                        listOf(
+                            mapOf<String, Any?>(
+                                "key" to "__runner_error__",
+                                "detail" to (error.message ?: error.javaClass.simpleName ?: "runner failed"),
+                            ),
+                        )
+                    }
+                    mainHandler.post { result.success(response) }
+                }
+            }
+
             "setFirewallRules" -> {
                 val args = arguments as? Map<*, *>
                 val rulesJson = args?.get("rulesJson") as? String ?: "[]"
@@ -341,6 +374,16 @@ class MainActivity : FlutterActivity() {
 
             "networkFingerprint" -> {
                 ioExecutor.execute {
+                    val qaOverride = runCatching {
+                        android.provider.Settings.Global.getString(
+                            contentResolver,
+                            "vesper_qa_fp",
+                        )
+                    }.getOrNull()
+                    if (!qaOverride.isNullOrBlank()) {
+                        mainHandler.post { result.success(qaOverride) }
+                        return@execute
+                    }
                     val fingerprint = runCatching {
                         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as
                             ConnectivityManager
@@ -613,7 +656,7 @@ class MainActivity : FlutterActivity() {
         .put("protocol", "")
         .put("location", "")
         .put("warp", false)
-        .put("engineVersion", "1.14.10")
+        .put("engineVersion", "1.14.11")
         .toString()
 
     private fun activeTransportName(): String {

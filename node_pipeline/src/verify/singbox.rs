@@ -92,6 +92,24 @@ fn attach_transport(
                 json!({"type": "grpc", "service_name": service_name}),
             );
         }
+        Some("httpupgrade") => {
+            let mut transport = Map::new();
+            insert(&mut transport, "type", json!("httpupgrade"));
+            insert(
+                &mut transport,
+                "path",
+                json!(config.path.clone().unwrap_or_else(|| "/".into())),
+            );
+            if let Some(host) = config
+                .host_header
+                .clone()
+                .or_else(|| config.sni.clone())
+                .filter(|value| !value.is_empty())
+            {
+                insert(&mut transport, "host", json!(host));
+            }
+            insert(proxy, "transport", Value::Object(transport));
+        }
         Some("http") => {
             let mut transport = Map::new();
             insert(&mut transport, "type", json!("http"));

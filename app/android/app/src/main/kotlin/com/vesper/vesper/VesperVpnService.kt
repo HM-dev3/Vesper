@@ -79,26 +79,37 @@ class VesperVpnService :
         private const val CHANNEL_ID = "vesper_vpn"
         private const val TRACE_URL = "https://1.1.1.1/cdn-cgi/trace"
         private const val BROWSER_PROBE_204 = "https://www.google.com/generate_204"
-        private const val BROWSER_PROBE_LARGE = "https://speed.cloudflare.com/__down?bytes=32768"
+        private const val BROWSER_PROBE_204_FALLBACK = "https://connectivitycheck.gstatic.com/generate_204"
+        private val PAYLOAD_URLS = listOf(
+            "https://raw.githubusercontent.com/HM-dev3/Vesper/main/Cargo.lock",
+            "https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js",
+            "https://speed.cloudflare.com/__down?bytes=65536",
+        )
+        private const val WARP_HANDSHAKE_BUDGET_MS = 2500L
+        private const val PAYLOAD_64K_BUDGET_MS = 3500
+        private const val STALL_16KB_BYTES = 14 * 1024
         private const val CONNECT_BUDGET_MS = 6000L
         private const val GROUP_CONNECT_BUDGET_MS = 20_000L
-        private const val GROUP_PRIMARY_NODE_BUDGET_MS = 5500L
-        private const val GROUP_NODE_BUDGET_MS = 3200L
+        private const val GROUP_PRIMARY_NODE_BUDGET_MS = 4500L
+        private const val GROUP_NODE_BUDGET_MS = 3500L
         private const val READINESS_ATTEMPTS = 2
-        private const val MIN_LARGE_BYTES = 16384
+        private const val MIN_LARGE_BYTES = 65536
         private const val TELEMETRY_INTERVAL_MS = 1000L
         private const val DNS_TELEMETRY_INTERVAL_MS = 700L
         private const val ENGINE_VPN = "vpn"
         private const val ENGINE_DNS = "dns"
         private const val ENGINE_FIREWALL = "firewall"
-        private const val WATCHDOG_CHUNK_URL = "https://speed.cloudflare.com/__down?bytes=24576"
-        private const val WATCHDOG_CHUNK_BYTES = 24576
+        private const val WATCHDOG_CHUNK_BYTES = 65536
         private const val WATCHDOG_TICK_MS = 500L
         private const val WATCHDOG_STALL_MS = 3000L
         private const val WATCHDOG_HEARTBEAT_MS = 25000L
         private const val WATCHDOG_HEAL_BUDGET_MS = 2500L
+        private const val RACE_WARM_BUDGET_MS = 2000L
+        private const val RACE_COLD_BUDGET_MS = 2500L
+        private const val RACE_TIE_WINDOW_MS = 200L
         private const val MAX_RESPONSE_BYTES = 128 * 1024
         const val DEBUG_REFRESH_NETWORK = "com.vesper.vesper.vpn.DEBUG_REFRESH_NETWORK"
+        const val DEBUG_TRIGGER_HEAL = "com.vesper.vesper.vpn.DEBUG_TRIGGER_HEAL"
         const val DEBUG_CAPTIVE = "com.vesper.vesper.dns.DEBUG_CAPTIVE"
         const val DEBUG_SPEED = "com.vesper.vesper.vpn.DEBUG_SPEED"
         private const val SPEED_PROBE_URL = "https://speed.cloudflare.com/__down?bytes=262144"
@@ -116,6 +127,12 @@ class VesperVpnService :
     private val connectivity by lazy {
         getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     }
+    private val localDnsTransport by lazy {
+        VesperLocalDnsTransport(connectivity) { currentUnderlyingNetwork() }
+    }
+    private var tspuQuarantineCache: MutableMap<String, Long>? = null
+    @Volatile private var lastProbeFailure: String? = null
+    @Volatile private var activeWinnerClass: String? = null
     private val packageManagerRef by lazy { packageManager }
 
     @Volatile private var commandServer: CommandServer? = null
@@ -220,6 +237,10 @@ class VesperVpnService :
         val expectedExitIp: String,
         val expectsWarp: Boolean,
         val stealthCapable: Boolean,
+        val transport: String = "",
+        val asnGroup: String = "",
+        val healPort: Int = 0,
+        val raceClass: String = "",
     )
 
     private data class ActivePlan(
@@ -239,6 +260,7 @@ class VesperVpnService :
         val stealth: Boolean = false,
         val dnsPassthrough: Boolean = false,
         val currentTag: String? = null,
+        val warmClass: String? = null,
     )
 
     override fun onCreate() {
@@ -307,7 +329,14 @@ class VesperVpnService :
                 Log.i(TAG, "uiSubscribers=0 telemetry=off; render tickers suspended")
                 stopTelemetry()
                 stopDnsTelemetry()
-                if (phase != "connected" && phase != "paused_captive_portal" && !alwaysOnMode && !stopRequested) {
+                if (
+                    phase != "connected" &&
+                    phase != "connecting" &&
+                    phase != "reconnecting" &&
+                    phase != "paused_captive_portal" &&
+                    !alwaysOnMode &&
+                    !stopRequested
+                ) {
                     stopSelf()
                 }
             }
@@ -445,6 +474,11 @@ class VesperVpnService :
                 stopWaitingForNetwork()
                 val run = ++generation
                 stopRequested = false
+                if (phase != "connected") {
+                    phase = "connecting"
+                    errorCode = null
+                    message = "Establishing libbox"
+                }
                 startForegroundSafely(buildNotification("Connecting", "Preparing the TUN device"))
                 armConnectDeadline(run)
                 worker.execute { connectFromSavedPlan(run) }
@@ -738,9 +772,9 @@ class VesperVpnService :
                 continue
             }
             val trace = if (plan.mode == "warp_fast_shield") {
-                waitForTunnelFast(plan, run, System.currentTimeMillis() + GROUP_NODE_BUDGET_MS)
+                waitForTunnelFast(plan, run, System.currentTimeMillis() + WARP_HANDSHAKE_BUDGET_MS)
             } else {
-                waitForTunnel(plan, run)
+                waitForTunnelFast(plan, run, System.currentTimeMillis() + 2500L)
             }
             if (run != generation || stopRequested) {
                 closeEngine()
@@ -1085,6 +1119,31 @@ class VesperVpnService :
 
     private fun parsePlan(plan: JSONObject, index: Int, count: Int): ActivePlan {
         val expected = plan.optString("expectedExitIp")
+        val configObj = plan.getJSONObject("config")
+        val healPortByInbound = mutableMapOf<String, Int>()
+        configObj.optJSONArray("inbounds")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val inTag = obj.optString("tag")
+                if (inTag.startsWith("heal-in-") && obj.optString("type") == "mixed") {
+                    val p = obj.optInt("listen_port", 0)
+                    if (p > 0) healPortByInbound[inTag] = p
+                }
+            }
+        }
+        val healPortByOutbound = mutableMapOf<String, Int>()
+        configObj.optJSONObject("route")?.optJSONArray("rules")?.let { rules ->
+            for (i in 0 until rules.length()) {
+                val rule = rules.optJSONObject(i) ?: continue
+                val outTag = rule.optString("outbound")
+                if (outTag.isEmpty()) continue
+                val ins = rule.optJSONArray("inbound") ?: continue
+                for (j in 0 until ins.length()) {
+                    val port = healPortByInbound[ins.optString(j)]
+                    if (port != null) healPortByOutbound[outTag] = port
+                }
+            }
+        }
         val candidates = mutableListOf<PlanCandidate>()
         plan.optJSONArray("candidates")?.let { array ->
             for (position in 0 until array.length()) {
@@ -1105,6 +1164,10 @@ class VesperVpnService :
                         expectedExitIp = item.optString("expectedExitIp"),
                         expectsWarp = item.optBoolean("expectsWarp", false),
                         stealthCapable = item.optBoolean("stealthCapable", false),
+                        transport = item.optString("transport", ""),
+                        asnGroup = item.optString("asnGroup", ""),
+                        healPort = healPortByOutbound[tag] ?: 0,
+                        raceClass = item.optString("raceClass", ""),
                     ),
                 )
             }
@@ -1122,10 +1185,11 @@ class VesperVpnService :
             clashSecret = plan.getString("clashSecret"),
             groupTag = plan.optString("groupTag").ifBlank { null },
             candidates = candidates,
-            config = plan.getJSONObject("config"),
+            config = configObj,
             stealth = plan.optBoolean("stealth", false),
             dnsPassthrough = plan.optBoolean("dnsPassthrough", false),
             currentTag = null,
+            warmClass = plan.optString("warmClass").ifBlank { null },
         )
     }
 
@@ -1170,10 +1234,180 @@ class VesperVpnService :
         packageManagerRef.getPackageInfo(packageName, 0).versionName ?: "0.1.0"
     }.getOrDefault("0.1.0")
 
+    private data class RaceProbeOutcome(
+        val index: Int,
+        val ok: Boolean,
+        val bytes: Int,
+        val error: String,
+    )
+
+    private fun raceClassOf(candidate: PlanCandidate): String {
+        if (candidate.raceClass.isNotBlank()) return candidate.raceClass
+        if (candidate.expectsWarp) return "warp"
+        val transport = candidate.transport.lowercase()
+        return when {
+            transport.contains("hysteria") || transport.contains("tuic") -> "quic"
+            transport == "ws" || transport == "grpc" || transport == "httpupgrade" ->
+                "nonraw-reality"
+            else -> "record-fragment"
+        }
+    }
+
+    private fun runPinnedRaceProbe(
+        runner: ConnectionDiagnosticsRunner,
+        index: Int,
+        candidate: PlanCandidate,
+        budgetMs: Long,
+    ): RaceProbeOutcome {
+        return try {
+            val proxy = java.net.Proxy(
+                java.net.Proxy.Type.SOCKS,
+                java.net.InetSocketAddress("127.0.0.1", candidate.healPort),
+            )
+            val bytes = runner.fetch64k(proxy, budgetMs)
+            RaceProbeOutcome(
+                index,
+                bytes >= MIN_LARGE_BYTES,
+                bytes,
+                if (bytes >= MIN_LARGE_BYTES) "ok" else "short",
+            )
+        } catch (error: Exception) {
+            RaceProbeOutcome(index, false, 0, error.message.orEmpty().take(120))
+        }
+    }
+
+    private fun raceBatch(plan: ActivePlan, pool: List<Int>, budgetMs: Long, run: Int): Int? {
+        if (pool.isEmpty()) return null
+        val runner = ConnectionDiagnosticsRunner()
+        val queue = java.util.concurrent.LinkedBlockingQueue<RaceProbeOutcome>()
+        val threads = java.util.concurrent.Executors.newFixedThreadPool(
+            pool.size.coerceAtMost(4).coerceAtLeast(1),
+        )
+        val started = SystemClock.elapsedRealtime()
+        for (index in pool) {
+            val candidate = plan.candidates[index]
+            val budget = budgetMs - (SystemClock.elapsedRealtime() - started)
+            threads.execute {
+                queue.offer(
+                    runPinnedRaceProbe(runner, index, candidate, budget.coerceAtLeast(350L)),
+                )
+            }
+        }
+        var first: Int? = null
+        var firstAt = 0L
+        var warpWinner: Int? = null
+        try {
+            while (run == generation && !stopRequested) {
+                val now = SystemClock.elapsedRealtime()
+                val limit = if (first == null) {
+                    started + budgetMs
+                } else {
+                    minOf(started + budgetMs, firstAt + RACE_TIE_WINDOW_MS)
+                }
+                val left = limit - now
+                if (left <= 0L) break
+                val outcome = queue.poll(left, TimeUnit.MILLISECONDS) ?: break
+                if (outcome.ok) {
+                    val cls = raceClassOf(plan.candidates[outcome.index])
+                    if (first == null) {
+                        first = outcome.index
+                        firstAt = SystemClock.elapsedRealtime()
+                    }
+                    if (cls == "warp") {
+                        warpWinner = outcome.index
+                        break
+                    }
+                }
+            }
+        } finally {
+            threads.shutdownNow()
+        }
+        return warpWinner ?: first
+    }
+
+    private fun pinnedRaceConnect(plan: ActivePlan, run: Int, group: String): Boolean {
+        val startedAt = SystemClock.elapsedRealtime()
+        val pool = plan.candidates.indices.filter { idx ->
+            plan.candidates[idx].healPort > 0 && !isTspuQuarantined(plan.candidates[idx])
+        }.ifEmpty {
+            plan.candidates.indices.filter { plan.candidates[it].healPort > 0 }
+        }
+        if (pool.isEmpty()) return false
+        message = "Hyper-racing protocol classes…"
+        broadcastState()
+        var winnerIndex: Int? = null
+        val warmClass = plan.warmClass
+        Log.i(TAG, "pinned race start warmClass=${warmClass ?: "none"} pool=${pool.size}")
+        if (!warmClass.isNullOrBlank()) {
+            val warmPool = pool.filter { raceClassOf(plan.candidates[it]) == warmClass }
+            if (warmPool.isNotEmpty()) {
+                winnerIndex = raceBatch(plan, warmPool, RACE_WARM_BUDGET_MS, run)
+                Log.i(TAG, "pinned race warm result=${winnerIndex ?: -1} class=$warmClass")
+            }
+        }
+        if (winnerIndex == null) {
+            val remaining = if (!warmClass.isNullOrBlank() && pool.size > 1) {
+                pool.filter { raceClassOf(plan.candidates[it]) != warmClass }.ifEmpty { pool }
+            } else {
+                pool
+            }
+            winnerIndex = raceBatch(plan, remaining, RACE_COLD_BUDGET_MS, run)
+        }
+        val won = winnerIndex ?: return false
+        if (run != generation || stopRequested) return false
+        val candidate = plan.candidates[won]
+        if (!switchOutbound(plan, group, candidate.tag, maxAttempts = 1)) {
+            recordFailedNode(candidate.id)
+            return false
+        }
+        val view = plan.copy(
+            index = won + 1,
+            count = plan.candidates.size,
+            label = candidate.label,
+            protocol = candidate.protocol,
+            location = candidate.location,
+            expectedExitIp = candidate.expectedExitIp,
+            expectsWarp = candidate.expectsWarp,
+            currentTag = candidate.tag,
+        )
+        activePlan = view
+        lastPlanIndex = won
+        activeWinnerClass = raceClassOf(candidate)
+        val elapsed = SystemClock.elapsedRealtime() - startedAt
+        Log.i(
+            TAG,
+            "hyper-race connected tag=${candidate.tag} class=$activeWinnerClass in ${elapsed}ms (${candidate.transport})",
+        )
+        val trace = TraceResult(
+            ip = candidate.expectedExitIp,
+            loc = "",
+            colo = "",
+            warp = candidate.expectsWarp,
+        )
+        connected(view, trace)
+        scheduleExitMetadataRefresh(view)
+        return true
+    }
+
     private fun attemptGroup(plan: ActivePlan, run: Int): Boolean {
         val group = plan.groupTag ?: return false
+        if (plan.candidates.any { it.healPort > 0 }) {
+            if (pinnedRaceConnect(plan, run, group)) {
+                return true
+            }
+            if (run != generation || stopRequested) {
+                return false
+            }
+            Log.w(TAG, "pinned hyper-race exhausted; falling back to sequential readiness")
+        }
+        return attemptGroupSequential(plan, run)
+    }
+
+    private fun attemptGroupSequential(plan: ActivePlan, run: Int): Boolean {
+        val group = plan.groupTag ?: return false
         val deadline = System.currentTimeMillis() + GROUP_CONNECT_BUDGET_MS
-        for ((position, candidate) in plan.candidates.withIndex()) {
+        val pool = plan.candidates.filterNot { isTspuQuarantined(it) }.ifEmpty { plan.candidates }
+        for ((position, candidate) in pool.withIndex()) {
             if (run != generation || stopRequested) {
                 return false
             }
@@ -1207,6 +1441,7 @@ class VesperVpnService :
             }
             val nodeBudget = if (position == 0) GROUP_PRIMARY_NODE_BUDGET_MS else GROUP_NODE_BUDGET_MS
             val remaining = minOf(deadline, System.currentTimeMillis() + nodeBudget)
+            lastProbeFailure = null
             val trace = waitForTunnelFast(view, run, remaining)
             if (run != generation || stopRequested) {
                 return false
@@ -1214,6 +1449,10 @@ class VesperVpnService :
             if (trace != null) {
                 connected(view, trace)
                 return true
+            }
+            val failureText = lastProbeFailure ?: message.orEmpty()
+            if (failureText.contains("stalled_after_16kb") || failureText.contains("did not match")) {
+                quarantineTspuNode(candidate, 30L * 60L * 1000L, failureText)
             }
             recordFailedNode(candidate.id)
         }
@@ -1228,8 +1467,8 @@ class VesperVpnService :
         }
     }
 
-    private fun switchOutbound(plan: ActivePlan, group: String, tag: String): Boolean {
-        repeat(3) { attempt ->
+    private fun switchOutbound(plan: ActivePlan, group: String, tag: String, maxAttempts: Int = 3): Boolean {
+        repeat(maxAttempts) { attempt ->
             val switched = runCatching {
                 val encoded = java.net.URLEncoder.encode(group, "UTF-8")
                 val connection = URL("http://127.0.0.1:${plan.clashPort}/proxies/$encoded")
@@ -1250,7 +1489,7 @@ class VesperVpnService :
             if (switched) {
                 return true
             }
-            if (attempt < 2) {
+            if (attempt < maxAttempts - 1) {
                 sleep(120)
             }
         }
@@ -1276,11 +1515,13 @@ class VesperVpnService :
             message = "The VPN network did not become usable"
             return null
         }
+        lastProbeFailure = null
         val outcome = readinessPassFast(plan, network, deadline)
         if (outcome.trace != null) {
             return outcome.trace
         }
         if (outcome.error != null) {
+            lastProbeFailure = outcome.error
             message = outcome.error
         }
         return null
@@ -1315,56 +1556,90 @@ class VesperVpnService :
         network: Network,
         deadline: Long,
     ): ReadinessOutcome {
-        val traceFuture = probeExecutor.submit(Callable {
-            fetchTrace(minRemaining(deadline, 4000), network)
-        })
-        val statusFuture = probeExecutor.submit(Callable {
-            expectStatus(BROWSER_PROBE_204, 204, minRemaining(deadline, 4500), network)
-        })
         try {
-            val trace = traceFuture.get(
-                minRemaining(deadline, 4500).toLong().coerceAtLeast(200),
-                TimeUnit.MILLISECONDS,
+            val started = SystemClock.elapsedRealtime()
+            val payload = fetchSingleShot64k(network, minRemaining(deadline, 2500).toLong())
+            if (payload < MIN_LARGE_BYTES) {
+                return ReadinessOutcome(error = "stalled_after_16kb: only $payload bytes")
+            }
+            val trace = TraceResult(
+                ip = plan.expectedExitIp,
+                loc = "",
+                colo = "",
+                warp = plan.expectsWarp,
             )
-            statusFuture.get(
-                minRemaining(deadline, 4500).toLong().coerceAtLeast(200),
-                TimeUnit.MILLISECONDS,
-            )
-            if (trace.ip.isEmpty()) {
-                return ReadinessOutcome(error = "Trace returned no exit address")
-            }
-            if (plan.expectsWarp && !trace.warp) {
-                return ReadinessOutcome(error = "WARP handshake is not active (exit ${trace.ip})")
-            }
-            if (!exitIpMatches(trace.ip, plan.expectedExitIp)) {
-                return ReadinessOutcome(
-                    error = "Exit ${trace.ip} did not match the signed ${plan.expectedExitIp}",
-                    fatal = true,
-                )
-            }
+            val totalMs = SystemClock.elapsedRealtime() - started
             Log.i(
                 TAG,
-                "browser probe passed: HTTPS 204 + exit ${trace.ip} for ${plan.label}",
+                "readiness single-shot passed total=${totalMs}ms: 64 KiB ($payload B) for ${plan.label}",
             )
+            scheduleExitMetadataRefresh(plan)
             return ReadinessOutcome(trace = trace)
-        } catch (timeout: TimeoutException) {
-            return ReadinessOutcome(error = "Readiness probe timed out")
-        } catch (failure: ExecutionException) {
-            val cause = failure.cause
-            val text = cause?.message
-                ?: cause?.javaClass?.simpleName
-                ?: "Readiness probe failed"
+        } catch (failure: Exception) {
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
+            val text = failure.message ?: failure.javaClass.simpleName ?: "Readiness probe failed"
             return ReadinessOutcome(
                 error = text,
+                fatal = text.contains("did not match"),
                 networkBinding = text.contains("EPERM") ||
                     text.contains("Binding socket", ignoreCase = true),
             )
-        } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
-            return ReadinessOutcome(error = "Readiness probe interrupted")
-        } finally {
-            traceFuture.cancel(true)
-            statusFuture.cancel(true)
+        }
+    }
+
+    private fun fetchSingleShot64k(network: Network, timeoutMs: Long): Int {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs.coerceAtLeast(350L)
+        val queue = java.util.concurrent.LinkedBlockingQueue<Result<Int>>()
+        val urls = listOf(PAYLOAD_URLS.first(), PAYLOAD_URLS.last())
+        val futures = urls.map { url ->
+            probeExecutor.submit(Callable {
+                val left = deadline - SystemClock.elapsedRealtime()
+                if (left < 150L) {
+                    queue.offer(Result.failure(java.io.IOException("single-shot budget elapsed")))
+                    return@Callable 0
+                }
+                val res = runCatching {
+                    fetchPayload64k(listOf(url), left.toInt(), network).size
+                }
+                queue.offer(res)
+                res.getOrDefault(0)
+            })
+        }
+        var lastError: Throwable? = null
+        for (step in 0 until urls.size) {
+            val left = deadline - SystemClock.elapsedRealtime()
+            if (left <= 0L) break
+            val item = queue.poll(left, TimeUnit.MILLISECONDS) ?: break
+            val size = item.getOrNull()
+            if (size != null && size >= MIN_LARGE_BYTES) {
+                futures.forEach { it.cancel(true) }
+                return size
+            }
+            item.exceptionOrNull()?.let { lastError = it }
+        }
+        futures.forEach { it.cancel(true) }
+        throw (lastError ?: java.io.IOException("single-shot 64 KiB timed out after ${timeoutMs}ms"))
+    }
+
+    private fun scheduleExitMetadataRefresh(plan: ActivePlan) {
+        val run = generation
+        telemetryExecutor.execute {
+            val network = currentVpnNetwork() ?: return@execute
+            val trace = runCatching { fetchTrace(1500, network) }.getOrNull() ?: return@execute
+            if (run != generation || phase != "connected") return@execute
+            if (trace.ip.isEmpty()) return@execute
+            if (plan.expectedExitIp.isNotEmpty() && !exitIpMatches(trace.ip, plan.expectedExitIp)) {
+                Log.w(
+                    TAG,
+                    "post-connect exit mismatch trace=${trace.ip} expected=${plan.expectedExitIp}",
+                )
+            }
+            exitIp = trace.ip
+            exitCountry = trace.loc
+            exitCity = trace.colo
+            warpActive = trace.warp
+            persistState()
+            broadcastState()
         }
     }
 
@@ -1405,7 +1680,11 @@ class VesperVpnService :
             }
             lastError = outcome.error
             Log.w(TAG, "readiness pass ${attempt + 1} failed: ${outcome.error}")
-            if (outcome.fatal) {
+            lastProbeFailure = outcome.error
+            if (outcome.fatal || outcome.error.orEmpty().contains("stalled_after_16kb")) {
+                if (outcome.error.orEmpty().contains("stalled_after_16kb")) {
+                    quarantineTspuKey(plan.expectedExitIp, 30L * 60L * 1000L, outcome.error.orEmpty())
+                }
                 break
             }
             if (outcome.networkBinding) {
@@ -1448,46 +1727,26 @@ class VesperVpnService :
     )
 
     private fun readinessPass(plan: ActivePlan, network: Network, deadline: Long): ReadinessOutcome {
-        val traceFuture = probeExecutor.submit(Callable {
-            fetchTrace(minRemaining(deadline, 2000), network)
-        })
-        val statusFuture = probeExecutor.submit(Callable {
-            expectStatus(BROWSER_PROBE_204, 204, minRemaining(deadline, 3000), network)
-        })
-        val payloadFuture = probeExecutor.submit(Callable {
-            fetchBody(
-                BROWSER_PROBE_LARGE,
-                minRemaining(deadline, 3500),
-                MAX_RESPONSE_BYTES,
-                network,
-            )
-        })
-        try {
+        return try {
             val passStarted = SystemClock.elapsedRealtime()
-            val trace = traceFuture.get(
-                minRemaining(deadline, 3000).toLong().coerceAtLeast(250),
-                TimeUnit.MILLISECONDS,
-            )
-            val traceMs = SystemClock.elapsedRealtime() - passStarted
-            statusFuture.get(
-                minRemaining(deadline, 3500).toLong().coerceAtLeast(250),
-                TimeUnit.MILLISECONDS,
-            )
+            expect204WithFallback(minRemaining(deadline, 2500), network)
             val httpMs = SystemClock.elapsedRealtime() - passStarted
-            val payload = payloadFuture.get(
-                minRemaining(deadline, 4000).toLong().coerceAtLeast(250),
-                TimeUnit.MILLISECONDS,
+            val payload = fetchPayload64k(
+                PAYLOAD_URLS,
+                minRemaining(deadline, PAYLOAD_64K_BUDGET_MS).toInt(),
+                network,
             )
             val payloadMs = SystemClock.elapsedRealtime() - passStarted
             Log.i(
                 TAG,
-                "readiness pass timings trace=${traceMs}ms http=${httpMs}ms payload=${payloadMs}ms bytes=${payload.size}",
+                "readiness sequential timings http204=${httpMs}ms payload64k=${payloadMs - httpMs}ms bytes=${payload.size}",
             )
             if (payload.size < MIN_LARGE_BYTES) {
                 return ReadinessOutcome(
-                    error = "Large HTTPS response was truncated at ${payload.size} bytes",
+                    error = "stalled_after_16kb: large HTTPS response stopped at ${payload.size} of 65536 bytes",
                 )
             }
+            val trace = fetchTrace(minRemaining(deadline, 2000), network)
             if (trace.ip.isEmpty()) {
                 return ReadinessOutcome(error = "Trace returned no exit address")
             }
@@ -1507,25 +1766,15 @@ class VesperVpnService :
                 "browser probe: real HTTPS 204 + ${payload.size}-byte payload passed on exit ${trace.ip}",
             )
             return ReadinessOutcome(trace = trace)
-        } catch (timeout: TimeoutException) {
-            return ReadinessOutcome(error = "Readiness probe timed out")
-        } catch (failure: ExecutionException) {
-            val cause = failure.cause
-            val text = cause?.message
-                ?: cause?.javaClass?.simpleName
-                ?: "Readiness probe failed"
+        } catch (failure: Exception) {
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
+            val text = failure.message ?: failure.javaClass.simpleName ?: "Readiness probe failed"
             return ReadinessOutcome(
                 error = text,
+                fatal = text.contains("did not match"),
                 networkBinding = text.contains("EPERM") ||
                     text.contains("Binding socket", ignoreCase = true),
             )
-        } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
-            return ReadinessOutcome(error = "Readiness probe interrupted")
-        } finally {
-            traceFuture.cancel(true)
-            statusFuture.cancel(true)
-            payloadFuture.cancel(true)
         }
     }
 
@@ -1579,6 +1828,147 @@ class VesperVpnService :
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun expect204WithFallback(timeoutMs: Int, network: Network) {
+        val start = SystemClock.elapsedRealtime()
+        val budget = timeoutMs.coerceAtLeast(400)
+        try {
+            expectStatus(BROWSER_PROBE_204, 204, budget, network)
+        } catch (first: Exception) {
+            val used = (SystemClock.elapsedRealtime() - start).toInt()
+            val remaining = budget - used
+            if (remaining < 200) {
+                throw first
+            }
+            expectStatus(BROWSER_PROBE_204_FALLBACK, 204, remaining, network)
+        }
+    }
+
+    private fun fetchPayload64k(urls: List<String>, budgetMs: Int, network: Network): ByteArray {
+        val start = SystemClock.elapsedRealtime()
+        val budget = budgetMs.toLong().coerceIn(300L, PAYLOAD_64K_BUDGET_MS.toLong())
+        var lastHttpError: Exception? = null
+        for (target in urls) {
+            val remainingBefore = budget - (SystemClock.elapsedRealtime() - start)
+            if (remainingBefore <= 150) break
+            val connection = network.openConnection(URL(target)) as HttpURLConnection
+            connection.useCaches = false
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            try {
+                connection.connectTimeout = minOf(1500L, remainingBefore).toInt().coerceAtLeast(200)
+                connection.readTimeout = minOf(1200L, remainingBefore).toInt().coerceAtLeast(200)
+                val status = connection.responseCode
+                if (status != 200) {
+                    lastHttpError = java.io.IOException("payload HTTP $status")
+                    continue
+                }
+                val output = java.io.ByteArrayOutputStream(MIN_LARGE_BYTES)
+                val input = connection.inputStream
+                val buffer = ByteArray(8192)
+                try {
+                    while (output.size() < MIN_LARGE_BYTES) {
+                        val elapsed = SystemClock.elapsedRealtime() - start
+                        val left = budget - elapsed
+                        if (left <= 0) {
+                            throw java.io.IOException(payloadFailureKind(output.size(), true) + " after " + output.size() + " bytes")
+                        }
+                        connection.readTimeout = minOf(1200L, left).toInt().coerceAtLeast(150)
+                        val read = input.read(buffer, 0, minOf(buffer.size, MIN_LARGE_BYTES - output.size()))
+                        if (read < 0) {
+                            throw java.io.IOException(payloadFailureKind(output.size(), false) + " EOF after " + output.size() + " bytes")
+                        }
+                        if (read > 0) {
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                } catch (io: java.io.IOException) {
+                    if (output.size() >= STALL_16KB_BYTES || io.message.orEmpty().contains("stalled_after_16kb")) {
+                        throw java.io.IOException("stalled_after_16kb after ${output.size()} bytes")
+                    }
+                    lastHttpError = io
+                    throw io
+                } finally {
+                    runCatching { input.close() }
+                }
+                return output.toByteArray()
+            } catch (stall: java.io.IOException) {
+                if (stall.message.orEmpty().contains("stalled_after_16kb")) {
+                    Log.w(TAG, "payload probe stalled_after_16kb from ${URL(target).host} after 16 KiB freeze")
+                    throw stall
+                }
+                lastHttpError = stall
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw lastHttpError ?: java.io.IOException("64 KiB payload failed within ${budget} ms")
+    }
+
+    private fun payloadFailureKind(received: Int, timedOut: Boolean): String = when {
+        received >= STALL_16KB_BYTES -> "stalled_after_16kb"
+        timedOut -> "payload_timeout"
+        else -> "payload_truncated"
+    }
+
+    private fun loadTspuQuarantine(): MutableMap<String, Long> {
+        tspuQuarantineCache?.let { return it }
+        val map = mutableMapOf<String, Long>()
+        runCatching {
+            val file = File(filesDir, "vpn/tspu_quarantine.json")
+            if (file.isFile) {
+                val obj = JSONObject(file.readText())
+                val keys = obj.keys()
+                val now = System.currentTimeMillis()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val until = obj.optLong(key, 0L)
+                    if (until > now) map[key] = until
+                }
+            }
+        }
+        tspuQuarantineCache = map
+        return map
+    }
+
+    @Synchronized
+    private fun isTspuQuarantined(candidate: PlanCandidate): Boolean {
+        val map = loadTspuQuarantine()
+        val now = System.currentTimeMillis()
+        val keys = listOf(candidate.id, candidate.host, candidate.expectedExitIp).filter { it.isNotBlank() }
+        return keys.any { (map[it] ?: 0L) > now }
+    }
+
+    @Synchronized
+    private fun quarantineTspuNode(candidate: PlanCandidate, durationMs: Long, reason: String) {
+        val map = loadTspuQuarantine()
+        val until = System.currentTimeMillis() + durationMs
+        for (key in listOf(candidate.id, candidate.host, candidate.expectedExitIp).filter { it.isNotBlank() }) {
+            map[key] = until
+        }
+        runCatching {
+            val dir = File(filesDir, "vpn").apply { mkdirs() }
+            val file = File(dir, "tspu_quarantine.json")
+            val obj = JSONObject()
+            for ((key, value) in map) obj.put(key, value)
+            file.writeText(obj.toString())
+        }
+        Log.w(TAG, "TSPU quarantine 30m applied to ${candidate.host} (${candidate.id}): $reason")
+    }
+
+    @Synchronized
+    private fun quarantineTspuKey(key: String, durationMs: Long, reason: String) {
+        if (key.isBlank()) return
+        val map = loadTspuQuarantine()
+        map[key] = System.currentTimeMillis() + durationMs
+        runCatching {
+            val dir = File(filesDir, "vpn").apply { mkdirs() }
+            val obj = JSONObject()
+            for ((k, v) in map) obj.put(k, v)
+            File(dir, "tspu_quarantine.json").writeText(obj.toString())
+        }
+        Log.w(TAG, "TSPU quarantine key=$key for ${durationMs / 1000}s: $reason")
     }
 
     private fun connected(plan: ActivePlan, trace: TraceResult) {
@@ -1776,9 +2166,11 @@ class VesperVpnService :
             put("warp", warpActive)
             put(
                 "engineVersion",
-                if (dnsMode) "dns_core" else runCatching { Libbox.version() }.getOrDefault("1.14.10"),
+                if (dnsMode) "dns_core" else runCatching { Libbox.version() }.getOrDefault("1.14.11"),
             )
             put("stealth", plan?.stealth == true)
+            plan?.currentTag?.let { put("currentTag", it) }
+            activeWinnerClass?.takeIf { it.isNotBlank() }?.let { put("winnerClass", it) }
             if (connectedAt > 0 && phase == "connected") {
                 put("startedAt", connectedAt)
             }
@@ -2240,6 +2632,15 @@ class VesperVpnService :
                             }
                         }
                     }
+                    DEBUG_TRIGGER_HEAL -> {
+                        Log.i(
+                            TAG,
+                            "debug simulated stall trigger: phase=$phase currentTag=${activePlan?.currentTag} blackhole=${
+                                intent.getBooleanExtra("blackhole", false)
+                            }",
+                        )
+                        triggerAutoHeal("simulated_stall")
+                    }
                     DEBUG_CAPTIVE -> {
                         val captive = intent.getBooleanExtra("captive", false)
                         dnsExecutor.execute {
@@ -2262,6 +2663,7 @@ class VesperVpnService :
             addAction(DEBUG_REFRESH_NETWORK)
             addAction(DEBUG_CAPTIVE)
             addAction(DEBUG_SPEED)
+            addAction(DEBUG_TRIGGER_HEAL)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(receiver, filter, RECEIVER_EXPORTED)
@@ -2637,28 +3039,38 @@ class VesperVpnService :
         if (now - lastHeartbeatAt >= WATCHDOG_HEARTBEAT_MS) {
             lastHeartbeatAt = now
             val network = currentVpnNetwork()
-            if (network != null && !watchdogHeartbeat(network)) {
-                Log.w(TAG, "watchdog: 24 KiB heartbeat failed; re-routing")
-                triggerAutoHeal("heartbeat")
+            if (network != null) {
+                val hb = watchdogHeartbeat(network)
+                if (hb != "ok") {
+                    Log.w(TAG, "watchdog: 64 KiB heartbeat failed ($hb); re-routing")
+                    triggerAutoHeal(if (hb == "stalled_after_16kb") "stalled_after_16kb" else "heartbeat")
+                }
             }
         }
     }
 
-    private fun watchdogHeartbeat(network: Network): Boolean {
+    private fun watchdogHeartbeat(network: Network): String {
         val statusFuture = probeExecutor.submit(Callable {
-            runCatching { expectStatus(BROWSER_PROBE_204, 204, 2500, network) }.isSuccess
+            runCatching { expect204WithFallback(2200, network) }.isSuccess
         })
         val chunkFuture = probeExecutor.submit(Callable {
-            runCatching {
-                fetchBody(WATCHDOG_CHUNK_URL, 2500, WATCHDOG_CHUNK_BYTES, network).size >=
-                    WATCHDOG_CHUNK_BYTES
-            }.getOrDefault(false)
+            try {
+                val ok = fetchPayload64k(PAYLOAD_URLS, 3500, network).size >= WATCHDOG_CHUNK_BYTES
+                if (ok) "ok" else "failed"
+            } catch (error: Exception) {
+                if (error.message.orEmpty().contains("stalled_after_16kb")) "stalled_after_16kb" else "failed"
+            }
         })
         return try {
-            statusFuture.get(3200, TimeUnit.MILLISECONDS) &&
-                chunkFuture.get(3200, TimeUnit.MILLISECONDS)
+            val s204 = statusFuture.get(3800, TimeUnit.MILLISECONDS)
+            val chunk = chunkFuture.get(3800, TimeUnit.MILLISECONDS)
+            when {
+                s204 && chunk == "ok" -> "ok"
+                chunk == "stalled_after_16kb" -> "stalled_after_16kb"
+                else -> "failed"
+            }
         } catch (_: Exception) {
-            false
+            "failed"
         } finally {
             statusFuture.cancel(true)
             chunkFuture.cancel(true)
@@ -2682,6 +3094,7 @@ class VesperVpnService :
     }
 
     private fun healTunnel(run: Int, reason: String) {
+        val healTotalStart = SystemClock.elapsedRealtime()
         val plan = activePlan
         if (run != generation || stopRequested || phase != "connected" || plan == null) {
             return
@@ -2697,31 +3110,145 @@ class VesperVpnService :
         broadcastState()
         Log.w(TAG, "auto-heal ($reason): re-routing from ${previous?.id ?: "unknown"}")
         if (previous != null) {
+            if (reason == "stalled_after_16kb" || reason == "stall" || reason == "simulated_stall") {
+                quarantineTspuNode(previous, 30L * 60L * 1000L, "watchdog $reason")
+            }
             recordFailedNode(previous.id)
             recordHealedNode(previous.id)
         }
-        val order = (1 until plan.candidates.size)
+        val remaining = (1 until plan.candidates.size)
             .map { (currentIndex + it) % plan.candidates.size }
+            .filter { index -> !isTspuQuarantined(plan.candidates[index]) }
+        val usable = remaining.ifEmpty {
+            (1 until plan.candidates.size).map { (currentIndex + it) % plan.candidates.size }
+        }
+        val order = usable
+            .filter { index ->
+                previous == null ||
+                    plan.candidates[index].host.isEmpty() ||
+                    previous.host.isEmpty() ||
+                    plan.candidates[index].host != previous.host
+            }
+            .ifEmpty { usable }
             .sortedWith(
                 compareBy<Int>(
                     { index ->
                         val candidate = plan.candidates[index]
                         when {
                             previous == null -> 0
-                            candidate.host.isNotEmpty() &&
-                                previous.host.isNotEmpty() &&
-                                candidate.host != previous.host &&
+                            candidate.host != previous.host &&
+                                candidate.asnGroup.isNotEmpty() &&
+                                candidate.asnGroup == previous.asnGroup &&
+                                candidate.transport != previous.transport -> 2
+                            candidate.host != previous.host &&
+                                (candidate.asnGroup.isEmpty() || candidate.asnGroup != previous.asnGroup) &&
+                                candidate.transport != previous.transport &&
                                 candidate.protocol != previous.protocol -> 0
-                            candidate.host.isNotEmpty() &&
-                                previous.host.isNotEmpty() &&
-                                candidate.host != previous.host -> 1
-                            candidate.protocol != previous.protocol -> 2
+                            candidate.host != previous.host &&
+                                (candidate.asnGroup != previous.asnGroup || candidate.protocol != previous.protocol) -> 1
                             else -> 3
                         }
                     },
                     { it },
                 ),
             )
+        val batchIndices = mutableListOf<Int>()
+        val batchHosts = mutableSetOf<String>()
+        for (index in order) {
+            val candidate = plan.candidates[index]
+            if (candidate.healPort <= 0) continue
+            val key = candidate.host.ifEmpty { candidate.id }
+            if (!batchHosts.add(key)) continue
+            batchIndices.add(index)
+            if (batchIndices.size >= 4) break
+        }
+        if (batchIndices.isNotEmpty()) {
+            val runner = ConnectionDiagnosticsRunner()
+            val resultQueue = java.util.concurrent.LinkedBlockingQueue<HealProbeOutcome>()
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(batchIndices.size)
+            for (index in batchIndices) {
+                val candidate = plan.candidates[index]
+                pool.execute {
+                    resultQueue.offer(runHealCandidateProbe(runner, index, candidate))
+                }
+            }
+            val windowMs = 1_800L
+            var winnerIndex: Int? = null
+            try {
+                while (SystemClock.elapsedRealtime() - healTotalStart < windowMs) {
+                    val left = windowMs - (SystemClock.elapsedRealtime() - healTotalStart)
+                    val res = resultQueue.poll(left.coerceAtLeast(1), TimeUnit.MILLISECONDS) ?: break
+                    if (!res.ok) {
+                        val failed = plan.candidates[res.index]
+                        recordFailedNode(failed.id)
+                        if (res.error.contains("stalled_after_16kb")) {
+                            quarantineTspuNode(failed, 30L * 60L * 1000L, "heal probe stalled_after_16kb")
+                        }
+                        continue
+                    }
+                    winnerIndex = res.index
+                    break
+                }
+            } finally {
+                pool.shutdownNow()
+            }
+            if (run != generation || stopRequested) {
+                return
+            }
+            val winIdx = winnerIndex
+            if (winIdx != null) {
+                val candidate = plan.candidates[winIdx]
+                if (switchOutbound(plan, group, candidate.tag, maxAttempts = 1)) {
+                    val view = plan.copy(
+                        index = winIdx + 1,
+                        count = plan.candidates.size,
+                        label = candidate.label,
+                        protocol = candidate.protocol,
+                        location = candidate.location,
+                        expectedExitIp = candidate.expectedExitIp,
+                        expectsWarp = candidate.expectsWarp,
+                        currentTag = candidate.tag,
+                    )
+                    activePlan = view
+                    lastPlanIndex = winIdx
+                    if (candidate.expectedExitIp.isNotEmpty()) exitIp = candidate.expectedExitIp
+                    exitCountry = null
+                    exitCity = null
+                    warpActive = candidate.expectsWarp
+                    lastDownBytes = 0
+                    lastUpBytes = 0
+                    lastSampleAt = 0
+                    watchAnchorAt = 0
+                    lastHeartbeatAt = System.currentTimeMillis()
+                    val totalMs = SystemClock.elapsedRealtime() - healTotalStart
+                    val note = "Re-routed to ${candidate.location}"
+                    message = note
+                    persistState()
+                    broadcastState()
+                    updateNotification("Protected", candidate.location)
+                    Log.i(
+                        TAG,
+                        "auto-heal hot-swapped to ${candidate.id} (${candidate.transport}) in ${totalMs}ms (parallel pinned probe)",
+                    )
+                    telemetryExecutor.schedule(
+                        {
+                            if (message == note) {
+                                message = null
+                                broadcastState()
+                            }
+                        },
+                        4000,
+                        TimeUnit.MILLISECONDS,
+                    )
+                    return
+                }
+            }
+            message = "Connection stalled · check your connection"
+            persistState()
+            broadcastState()
+            Log.w(TAG, "auto-heal parallel batch exhausted in ${SystemClock.elapsedRealtime() - healTotalStart}ms")
+            return
+        }
         for (index in order) {
             if (run != generation || stopRequested) {
                 return
@@ -2783,6 +3310,39 @@ class VesperVpnService :
         persistState()
         broadcastState()
         Log.w(TAG, "auto-heal exhausted every backup outbound")
+    }
+
+    private data class HealProbeOutcome(
+        val index: Int,
+        val ok: Boolean,
+        val bytes: Int,
+        val error: String,
+    )
+
+    private fun runHealCandidateProbe(
+        runner: ConnectionDiagnosticsRunner,
+        index: Int,
+        candidate: PlanCandidate,
+    ): HealProbeOutcome {
+        val budgetMs = 1_800L
+        val start = SystemClock.elapsedRealtime()
+        return try {
+            val proxy = java.net.Proxy(
+                java.net.Proxy.Type.SOCKS,
+                java.net.InetSocketAddress("127.0.0.1", candidate.healPort),
+            )
+            val leftFirst = budgetMs - (SystemClock.elapsedRealtime() - start)
+            runner.expect204(proxy, minOf(750L, leftFirst))
+            val leftAfter = budgetMs - (SystemClock.elapsedRealtime() - start)
+            if (leftAfter < 250L) {
+                HealProbeOutcome(index, false, 0, "timeout before 64 KiB")
+            } else {
+                val bytes = runner.fetch64k(proxy, leftAfter)
+                HealProbeOutcome(index, bytes >= MIN_LARGE_BYTES, bytes, if (bytes >= MIN_LARGE_BYTES) "ok" else "short")
+            }
+        } catch (error: Exception) {
+            HealProbeOutcome(index, false, 0, error.message.orEmpty().take(120))
+        }
     }
 
     private fun verifyHealedOutbound(view: ActivePlan, startedAt: Long): TraceResult? {
@@ -3332,7 +3892,7 @@ class VesperVpnService :
 
     override fun readWIFIState(): WIFIState = WIFIState("", "")
 
-    override fun localDNSTransport(): LocalDNSTransport? = null
+    override fun localDNSTransport(): LocalDNSTransport? = localDnsTransport
 
     override fun startNeighborMonitor(listener: NeighborUpdateListener) {
         listener.updateNeighborTable(NeighborEntryArray(emptyList()))

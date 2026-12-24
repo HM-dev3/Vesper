@@ -40,6 +40,7 @@ struct SourceProduct {
 }
 
 pub async fn ingest(sources: &[SourceSpec], limit_per_source: usize) -> IngestResult {
+    vpn_core::crypto::ensure_provider();
     let client = match Client::builder()
         .user_agent(concat!(
             "VesperDirectoryBot/",

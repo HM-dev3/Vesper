@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::net::TcpListener;
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -20,7 +20,6 @@ use crate::warp::{WarpDevice, WarpEndpoint, DEFAULT_WARP_PORTS};
 
 const MAX_PLANS: usize = 12;
 const WARP_PORT_ATTEMPTS: usize = 3;
-const NODE_ATTEMPTS: usize = 12;
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +33,9 @@ struct PlanCandidateWire {
     expected_exit_ip: String,
     expects_warp: bool,
     stealth_capable: bool,
+    transport: String,
+    asn_group: String,
+    race_class: String,
 }
 
 #[derive(Serialize)]
@@ -54,6 +56,8 @@ struct PlanWire {
     candidates: Vec<PlanCandidateWire>,
     #[serde(default)]
     stealth: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warm_class: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -94,25 +98,50 @@ pub async fn prepare(options: TunnelConnectOptions) -> Result<AndroidTunnelBundl
     crate::integrity::engine_guard("tunnel")?;
     let mode = TunnelMode::parse(&options.mode)
         .with_context(|| format!("unknown tunnel mode {}", options.mode))?;
-    let preferences = runtime::store()?.preferences()?;
-    let node_required = matches!(mode, TunnelMode::Global | TunnelMode::DoubleHop);
-    let quarantined: std::collections::HashSet<String> = runtime::store()?
+    let store = runtime::store()?;
+    let preferences = store.preferences()?;
+    let quarantined: std::collections::HashSet<String> = store
         .quarantined_node_ids(crate::unix_now())?
         .into_iter()
         .collect();
+    let fingerprint = {
+        let trimmed = options.network_fingerprint.trim().to_string();
+        if trimmed.is_empty() {
+            std::env::var("VESPER_NETWORK_FINGERPRINT").unwrap_or_default()
+        } else {
+            trimmed
+        }
+    };
+    let warm_class: Option<String> = if fingerprint.is_empty() {
+        None
+    } else {
+        store
+            .network_profile(&fingerprint)
+            .ok()
+            .flatten()
+            .map(|profile| profile.winning_class)
+    };
     let nodes: Vec<EndpointNode> = options
         .nodes
         .into_iter()
         .filter(android_protocol_supported)
         .collect();
     let nodes = filter_quarantined_preserving_primary(nodes, &quarantined);
+    let node_required = matches!(
+        mode,
+        TunnelMode::Global | TunnelMode::DoubleHop | TunnelMode::Fastest
+    );
     if node_required && nodes.is_empty() {
         bail!("the selected location uses a protocol this Android engine cannot run");
     }
 
-    let warp = if mode.uses_warp() {
+    let warp = if mode.uses_warp() || mode == TunnelMode::Fastest {
         let enrolled = tokio::time::timeout(
-            Duration::from_millis(5500),
+            Duration::from_millis(if mode == TunnelMode::Fastest {
+                1_600
+            } else {
+                5500
+            }),
             crate::supervisor::ensure_warp_device(),
         )
         .await;
@@ -124,8 +153,6 @@ pub async fn prepare(options: TunnelConnectOptions) -> Result<AndroidTunnelBundl
         None
     };
 
-    let stealth_explicit = preferences.stealth_mode == "stealth";
-    let stealth_auto = !stealth_explicit && preferences.stealth_mode == "auto";
     let adblock = adblock_path()?;
     let blocked_packages: Vec<String> = options
         .blocked_packages
@@ -140,23 +167,6 @@ pub async fn prepare(options: TunnelConnectOptions) -> Result<AndroidTunnelBundl
         regional_bypass,
         regional_rule_set,
         blocked_packages,
-        stealth_explicit,
-        stealth_auto,
-    };
-    let candidates = rank_nodes(&nodes, stealth_explicit || preferences.auto_stealth);
-    let candidates = if stealth_explicit {
-        let stealth_only: Vec<EndpointNode> = candidates
-            .iter()
-            .filter(|node| node.stealth_capable)
-            .cloned()
-            .collect();
-        if stealth_only.is_empty() {
-            candidates
-        } else {
-            stealth_only
-        }
-    } else {
-        candidates
     };
     let endpoints = warp
         .as_ref()
@@ -167,9 +177,6 @@ pub async fn prepare(options: TunnelConnectOptions) -> Result<AndroidTunnelBundl
     } else {
         Vec::new()
     };
-    let slice = &candidates[..candidates.len().min(NODE_ATTEMPTS)];
-    let resolved_candidates = resolve_nodes(slice).await;
-
     let mut used_ports = BTreeSet::new();
     let mut plans = Vec::<PlanWire>::new();
     match mode {
@@ -186,21 +193,54 @@ pub async fn prepare(options: TunnelConnectOptions) -> Result<AndroidTunnelBundl
                         None,
                     )?;
                 }
-            } else if resolved_candidates.is_empty() {
+            } else if nodes.is_empty() {
                 bail!(
                     "enrolling the free WARP device failed and no fallback servers are available"
                 );
             }
-            if !resolved_candidates.is_empty() {
-                push_global_candidates(&mut plans, &mut used_ports, &shared, &resolved_candidates)?;
+            if plans.is_empty() || !nodes.is_empty() {
+                let _ = push_race_group_plan(
+                    &mut plans,
+                    &mut used_ports,
+                    &shared,
+                    TunnelMode::Global,
+                    &nodes,
+                    None,
+                    warm_class.as_deref(),
+                )
+                .await;
             }
         }
         TunnelMode::Global => {
-            push_global_candidates(&mut plans, &mut used_ports, &shared, &resolved_candidates)?;
+            push_race_group_plan(
+                &mut plans,
+                &mut used_ports,
+                &shared,
+                TunnelMode::Global,
+                &nodes,
+                None,
+                warm_class.as_deref(),
+            )
+            .await?;
+        }
+        TunnelMode::Fastest => {
+            let warp_pair = warp
+                .as_ref()
+                .and_then(|device| endpoints.first().map(|endpoint| (device, endpoint)));
+            push_race_group_plan(
+                &mut plans,
+                &mut used_ports,
+                &shared,
+                TunnelMode::Fastest,
+                &nodes,
+                warp_pair,
+                warm_class.as_deref(),
+            )
+            .await?;
         }
         TunnelMode::DoubleHop => {
             if let Some(device) = warp.as_ref() {
-                'nodes: for node in resolved_candidates.iter().take(3) {
+                'nodes: for node in nodes.iter().take(3) {
                     for endpoint in endpoints.iter().take(1) {
                         push_plan(
                             &mut plans,
@@ -220,7 +260,16 @@ pub async fn prepare(options: TunnelConnectOptions) -> Result<AndroidTunnelBundl
                     }
                 }
             }
-            push_global_candidates(&mut plans, &mut used_ports, &shared, &resolved_candidates)?;
+            let _ = push_race_group_plan(
+                &mut plans,
+                &mut used_ports,
+                &shared,
+                TunnelMode::Global,
+                &nodes,
+                None,
+                warm_class.as_deref(),
+            )
+            .await;
         }
     }
 
@@ -263,18 +312,12 @@ struct PlanShared {
     regional_bypass: RegionalBypass,
     regional_rule_set: Option<String>,
     blocked_packages: Vec<String>,
-    stealth_explicit: bool,
-    stealth_auto: bool,
-}
-
-impl PlanShared {
-    fn stealth_for(&self, plan_index: usize) -> bool {
-        self.stealth_explicit || (self.stealth_auto && plan_index > 0)
-    }
 }
 
 fn regional_settings(preferences: &crate::models::Preferences) -> (RegionalBypass, Option<String>) {
-    let bypass = RegionalBypass::parse(&preferences.regional_bypass).unwrap_or(RegionalBypass::Off);
+    let bypass = RegionalBypass::parse(&preferences.regional_bypass)
+        .unwrap_or(RegionalBypass::Off)
+        .resolve();
     let Some(file) = bypass.rule_set_file() else {
         return (bypass, None);
     };
@@ -301,12 +344,12 @@ fn push_plan(
     let mixed_port = free_port(used_ports)?;
     let clash_port = free_port(used_ports)?;
     let secret = random_hex(32);
-    let stealth = shared.stealth_for(plans.len());
+    let resolved: Option<EndpointNode> = node.cloned();
     let built = build(&BuildSpec {
         mode,
         transport: TransportMode::Tun,
         profile: InboundProfile::Android,
-        node: node.cloned(),
+        node: resolved.clone(),
         warp: warp.map(|(device, endpoint)| (device.clone(), endpoint.clone())),
         mixed_port,
         clash_port,
@@ -317,7 +360,7 @@ fn push_plan(
         direct_processes: Vec::new(),
         tun_stack: None,
         tun_mtu: None,
-        stealth,
+        stealth: true,
         regional_bypass: shared.regional_bypass,
         regional_rule_set: shared.regional_rule_set.clone(),
         blocked_packages: shared.blocked_packages.clone(),
@@ -354,102 +397,53 @@ fn push_plan(
         config: built.json,
         group_tag: None,
         candidates: Vec::new(),
-        stealth,
+        stealth: true,
+        warm_class: None,
     });
     Ok(())
 }
 
-fn group_supported(node: &EndpointNode) -> bool {
-    !matches!(
-        node.protocol,
-        ProtocolKind::Wireguard | ProtocolKind::OpenvpnVpngate | ProtocolKind::Masque
-    )
-}
-
-fn push_global_candidates(
+async fn push_race_group_plan(
     plans: &mut Vec<PlanWire>,
     used_ports: &mut BTreeSet<u16>,
     shared: &PlanShared,
-    candidates: &[EndpointNode],
+    mode: TunnelMode,
+    nodes: &[EndpointNode],
+    warp: Option<(&WarpDevice, &WarpEndpoint)>,
+    warm_class: Option<&str>,
 ) -> Result<()> {
-    if candidates.is_empty() || plans.len() >= MAX_PLANS {
+    if nodes.is_empty() || plans.len() >= MAX_PLANS {
         return Ok(());
     }
-    let first_non_group = !group_supported(&candidates[0]);
-    if first_non_group {
-        let _ = push_plan(
-            plans,
-            used_ports,
-            shared,
-            TunnelMode::Global,
-            Some(&candidates[0]),
-            None,
-            None,
-        );
-    }
-    let rest = if first_non_group {
-        &candidates[1..]
+    let mut race_nodes: Vec<EndpointNode> = if mode == TunnelMode::Fastest {
+        crate::diversity::select_race_nodes(nodes, 1)
     } else {
-        candidates
+        crate::diversity::select_country_race_nodes(nodes)
     };
-    let stealth_active =
-        shared.stealth_explicit || shared.stealth_auto || shared.stealth_for(plans.len());
-    let mut group_nodes: Vec<EndpointNode> = rest
-        .iter()
-        .filter(|node| group_supported(node))
-        .filter(|node| !stealth_active || node.stealth_capable)
-        .take(MAX_PLANS)
-        .cloned()
-        .collect();
-    if group_nodes.len() < 2 && stealth_active {
-        group_nodes = rest
-            .iter()
-            .filter(|node| group_supported(node))
-            .take(MAX_PLANS)
-            .cloned()
-            .collect();
+    if race_nodes.is_empty() {
+        bail!("no protocol-diverse race candidates were available");
     }
-    let mut grouped = false;
-    if group_nodes.len() >= 2 && plans.len() < MAX_PLANS {
-        grouped = push_group_plan(plans, used_ports, shared, &group_nodes).is_ok();
-    }
-    for node in rest {
-        if plans.len() >= MAX_PLANS {
-            break;
+    if let Some(warm) = warm_class {
+        if let Some(pos) = race_nodes.iter().position(|node| {
+            crate::diversity::class_name(crate::diversity::race_class(node)) == warm
+        }) {
+            if pos > 0 {
+                let node = race_nodes.remove(pos);
+                race_nodes.insert(0, node);
+            }
         }
-        if grouped && group_supported(node) {
-            continue;
-        }
-        let _ = push_plan(
-            plans,
-            used_ports,
-            shared,
-            TunnelMode::Global,
-            Some(node),
-            None,
-            None,
-        );
     }
-    Ok(())
-}
-
-fn push_group_plan(
-    plans: &mut Vec<PlanWire>,
-    used_ports: &mut BTreeSet<u16>,
-    shared: &PlanShared,
-    nodes: &[EndpointNode],
-) -> Result<()> {
+    let resolved = crate::preresolve::resolve_nodes(&race_nodes).await;
     let mixed_port = free_port(used_ports)?;
     let clash_port = free_port(used_ports)?;
     let secret = random_hex(32);
-    let stealth = shared.stealth_for(plans.len());
     let built = build_group(
         &BuildSpec {
-            mode: TunnelMode::Global,
+            mode,
             transport: TransportMode::Tun,
             profile: InboundProfile::Android,
             node: None,
-            warp: None,
+            warp: warp.map(|(device, endpoint)| (device.clone(), endpoint.clone())),
             mixed_port,
             clash_port,
             clash_secret: secret.clone(),
@@ -459,20 +453,36 @@ fn push_group_plan(
             direct_processes: Vec::new(),
             tun_stack: None,
             tun_mtu: None,
-            stealth,
+            stealth: true,
             regional_bypass: shared.regional_bypass,
             regional_rule_set: shared.regional_rule_set.clone(),
             blocked_packages: shared.blocked_packages.clone(),
             blocked_processes: Vec::new(),
         },
-        nodes,
+        &resolved,
     )
     .map_err(|error| anyhow::anyhow!(error.to_string()))?;
-    let first = &nodes[0];
-    let candidates = nodes
-        .iter()
-        .enumerate()
-        .map(|(index, node)| PlanCandidateWire {
+    let mut candidates = Vec::<PlanCandidateWire>::new();
+    if let Some((_, endpoint)) = warp {
+        if built.heal_ports.iter().any(|(tag, _)| tag == "race-warp") {
+            candidates.push(PlanCandidateWire {
+                id: "race-warp".into(),
+                tag: "race-warp".into(),
+                label: format!("Cloudflare WARP · {}:{}", endpoint.host, endpoint.port),
+                protocol: "WARP · WG".into(),
+                location: "Cloudflare WARP".into(),
+                host: endpoint.host.clone(),
+                expected_exit_ip: String::new(),
+                expects_warp: true,
+                stealth_capable: true,
+                transport: "wireguard_udp".into(),
+                asn_group: "cloudflare_warp".into(),
+                race_class: "warp".into(),
+            });
+        }
+    }
+    for (index, node) in resolved.iter().enumerate() {
+        candidates.push(PlanCandidateWire {
             id: node.id.clone(),
             tag: format!("node-{index}"),
             label: node.display_name.clone(),
@@ -482,11 +492,19 @@ fn push_group_plan(
             expected_exit_ip: node.exit_ip.clone(),
             expects_warp: false,
             stealth_capable: node.stealth_capable,
-        })
-        .collect::<Vec<_>>();
+            transport: crate::diversity::node_transport_key(node),
+            asn_group: crate::diversity::node_asn_key(node),
+            race_class: crate::diversity::class_name(crate::diversity::race_class(node)).into(),
+        });
+    }
+    let first = &resolved[0];
     plans.push(PlanWire {
-        label: first.display_name.clone(),
-        mode: TunnelMode::Global.as_str().into(),
+        label: if mode == TunnelMode::Fastest {
+            "Adaptive Fastest".into()
+        } else {
+            first.display_name.clone()
+        },
+        mode: mode.as_str().into(),
         protocol: "MULTI".into(),
         location: first.display_name.clone(),
         expected_exit_ip: String::new(),
@@ -494,9 +512,10 @@ fn push_group_plan(
         clash_port,
         clash_secret: secret,
         config: built.json,
-        group_tag: Some("proxy".into()),
+        group_tag: Some("active".into()),
         candidates,
-        stealth,
+        stealth: true,
+        warm_class: warm_class.map(str::to_string),
     });
     Ok(())
 }
@@ -534,69 +553,6 @@ fn android_warp_endpoints(device: &WarpDevice) -> Vec<WarpEndpoint> {
     }
     endpoints.truncate(WARP_PORT_ATTEMPTS);
     endpoints
-}
-
-async fn resolve_nodes(nodes: &[EndpointNode]) -> Vec<EndpointNode> {
-    if nodes.is_empty() {
-        return Vec::new();
-    }
-    let mut joined = tokio::task::JoinSet::new();
-    for (index, node) in nodes.iter().cloned().enumerate() {
-        joined.spawn(async move { (index, resolve_node(&node).await) });
-    }
-    let mut slots: Vec<Option<EndpointNode>> = vec![None; nodes.len()];
-    while let Some(result) = joined.join_next().await {
-        if let Ok((index, node)) = result {
-            slots[index] = Some(node);
-        }
-    }
-    slots
-        .into_iter()
-        .enumerate()
-        .map(|(index, slot)| slot.unwrap_or_else(|| nodes[index].clone()))
-        .collect()
-}
-
-async fn resolve_node(node: &EndpointNode) -> EndpointNode {
-    if node.host.parse::<IpAddr>().is_ok() {
-        return node.clone();
-    }
-    let resolved = tokio::time::timeout(
-        Duration::from_millis(1500),
-        tokio::net::lookup_host((node.host.as_str(), node.port)),
-    )
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .and_then(|mut addresses| {
-        let mut fallback = None;
-        for address in addresses.by_ref() {
-            if address.is_ipv4() {
-                return Some(address.ip());
-            }
-            fallback.get_or_insert(address.ip());
-        }
-        fallback
-    });
-    let Some(address) = resolved else {
-        return node.clone();
-    };
-    let mut clone = node.clone();
-    let original_host = clone.host.clone();
-    clone.host = address.to_string();
-    if clone.config.sni.as_deref().unwrap_or("").is_empty()
-        && matches!(
-            clone.protocol,
-            ProtocolKind::VlessReality
-                | ProtocolKind::Hysteria2
-                | ProtocolKind::Tuic
-                | ProtocolKind::Trojan
-                | ProtocolKind::Masque
-        )
-    {
-        clone.config.sni = Some(original_host);
-    }
-    clone
 }
 
 fn free_port(used: &mut BTreeSet<u16>) -> Result<u16> {
@@ -655,68 +611,8 @@ pub fn install_adblock_rule_set(bytes: Vec<u8>) -> Result<String> {
     Ok(path.display().to_string())
 }
 
-fn rank_nodes(nodes: &[EndpointNode], auto_stealth: bool) -> Vec<EndpointNode> {
-    if nodes.len() <= 1 {
-        return nodes.to_vec();
-    }
-    let selected = &nodes[0];
-    let city = city_key(&selected.display_name);
-    let mut same_city = Vec::new();
-    let mut others = Vec::new();
-    for (index, node) in nodes.iter().enumerate().skip(1) {
-        if city_key(&node.display_name) == city {
-            same_city.push((index, node.clone()));
-        } else {
-            others.push((index, node.clone()));
-        }
-    }
-    let order = |left: &(usize, EndpointNode), right: &(usize, EndpointNode)| {
-        if auto_stealth {
-            stealth_rank(&left.1.protocol)
-                .cmp(&stealth_rank(&right.1.protocol))
-                .then_with(|| {
-                    right
-                        .1
-                        .quality_score
-                        .partial_cmp(&left.1.quality_score)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-                .then_with(|| left.0.cmp(&right.0))
-        } else {
-            left.0.cmp(&right.0)
-        }
-    };
-    same_city.sort_by(order);
-    let mut ordered = vec![selected.clone()];
-    ordered.extend(same_city.into_iter().map(|(_, node)| node));
-    ordered.extend(others.into_iter().map(|(_, node)| node));
-    ordered
-}
-
-fn city_key(display_name: &str) -> String {
-    display_name
-        .split('·')
-        .nth(1)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(display_name)
-        .to_ascii_lowercase()
-}
-
-fn stealth_rank(protocol: &ProtocolKind) -> u8 {
-    match protocol {
-        ProtocolKind::VlessReality => 0,
-        ProtocolKind::Hysteria2 => 1,
-        ProtocolKind::Tuic => 2,
-        ProtocolKind::Trojan => 3,
-        ProtocolKind::Wireguard => 4,
-        ProtocolKind::Shadowsocks => 5,
-        ProtocolKind::OpenvpnVpngate => 6,
-        ProtocolKind::Masque => 7,
-    }
-}
-
 pub async fn leak_check() -> LeakReport {
+    crate::crypto::ensure_provider();
     let client = match reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
@@ -835,6 +731,9 @@ mod tests {
                 tls: Some(true),
                 ..Default::default()
             },
+            transport: String::new(),
+            asn_group: String::new(),
+            tspu_throttled_asn: false,
         }
     }
 
@@ -845,95 +744,105 @@ mod tests {
             regional_bypass: RegionalBypass::Off,
             regional_rule_set: None,
             blocked_packages: Vec::new(),
-            stealth_explicit: false,
-            stealth_auto: false,
         }
     }
 
     #[test]
-    fn stealth_ranking_prefers_same_city_and_reality() {
-        let nodes = vec![
-            node(ProtocolKind::Shadowsocks, "France · Paris · A", "1.1.1.1"),
-            node(ProtocolKind::Trojan, "France · Paris · B", "1.1.1.2"),
-            node(ProtocolKind::VlessReality, "France · Paris · C", "1.1.1.3"),
-            node(ProtocolKind::Hysteria2, "Germany · Berlin · D", "1.1.1.4"),
-        ];
-        let ranked = rank_nodes(&nodes, true);
-        assert_eq!(ranked[0].exit_ip, "1.1.1.1");
-        assert_eq!(ranked[1].protocol, ProtocolKind::VlessReality);
-        assert_eq!(ranked[2].protocol, ProtocolKind::Trojan);
-        assert_eq!(ranked[3].protocol, ProtocolKind::Hysteria2);
-    }
-
-    #[test]
-    fn city_and_trace_helpers_are_stable() {
-        assert_eq!(city_key("United States · New York · Edge"), "new york");
+    fn trace_helper_is_stable() {
         assert_eq!(
             trace_value("ip=203.0.113.9\nwarp=on\n", "warp").as_deref(),
             Some("on")
         );
     }
 
-    #[test]
-    fn global_mode_keeps_non_group_primary_before_multi_country_group() {
-        let mut primary = node(ProtocolKind::Wireguard, "Canada · Toronto · WG", "1.1.1.10");
-        primary.config.wireguard_private_key =
-            Some("GIFh0Yi45wHxfOJCSXGRzHWWv/YmdOgf8pWiROeM13Q=".into());
-        primary.config.wireguard_peer_public_key =
-            Some("bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=".into());
-        let b = node(
+    #[tokio::test]
+    async fn fastest_race_group_uses_active_selector_and_protocol_classes() {
+        let mut vision = node(
             ProtocolKind::VlessReality,
-            "Germany · Frankfurt · B",
-            "1.1.1.11",
+            "Germany · Frankfurt · Vision",
+            "185.100.10.1",
         );
-        let c = node(
-            ProtocolKind::Hysteria2,
-            "Netherlands · Amsterdam · C",
-            "1.1.1.12",
-        );
-        let mut plans = Vec::new();
-        let mut used = BTreeSet::new();
-        push_global_candidates(&mut plans, &mut used, &shared(), &[primary, b, c]).unwrap();
-        assert_eq!(plans.len(), 2);
-        assert!(plans[0].group_tag.is_none());
-        assert_eq!(plans[0].location, "Canada · Toronto · WG");
-        assert_eq!(plans[1].group_tag.as_deref(), Some("proxy"));
-        assert_eq!(plans[1].candidates.len(), 2);
-    }
+        vision.id = "vision".into();
+        vision.host = "185.100.10.1".into();
+        vision.config.network = None;
+        vision.config.flow = Some("xtls-rprx-vision".into());
+        vision.config.reality_public_key = Some("A".repeat(43));
+        vision.config.reality_short_id = Some("ab12".into());
+        vision.config.fingerprint = Some("chrome".into());
 
-    #[test]
-    fn malformed_primary_does_not_abort_multi_country_group_failover() {
-        let malformed_wg = node(ProtocolKind::Wireguard, "Bad · Node · WG", "1.1.1.10");
-        let b = node(
+        let mut grpc = node(
             ProtocolKind::VlessReality,
-            "Germany · Frankfurt · B",
-            "1.1.1.11",
+            "Germany · Frankfurt · gRPC",
+            "185.100.11.1",
         );
-        let c = node(
+        grpc.id = "grpc".into();
+        grpc.host = "185.100.11.1".into();
+        grpc.config.network = Some("grpc".into());
+        grpc.config.service_name = Some("svc".into());
+        grpc.config.reality_public_key = Some("A".repeat(43));
+        grpc.config.reality_short_id = Some("ab12".into());
+
+        let mut hy2 = node(
             ProtocolKind::Hysteria2,
-            "Netherlands · Amsterdam · C",
-            "1.1.1.12",
+            "Germany · Frankfurt · Hy2",
+            "185.100.12.1",
         );
+        hy2.id = "hy2".into();
+        hy2.host = "185.100.12.1".into();
+        hy2.config.password = Some("pw".into());
+
+        let mut legacy = node(
+            ProtocolKind::Shadowsocks,
+            "Germany · Frankfurt · Legacy",
+            "185.100.13.1",
+        );
+        legacy.id = "legacy-ss".into();
+        legacy.host = "185.100.13.1".into();
+
         let mut plans = Vec::new();
         let mut used = BTreeSet::new();
-        push_global_candidates(&mut plans, &mut used, &shared(), &[malformed_wg, b, c]).unwrap();
+        push_race_group_plan(
+            &mut plans,
+            &mut used,
+            &shared(),
+            TunnelMode::Fastest,
+            &[hy2, grpc, vision, legacy],
+            None,
+            Some("quic"),
+        )
+        .await
+        .unwrap();
         assert_eq!(plans.len(), 1);
-        assert_eq!(plans[0].group_tag.as_deref(), Some("proxy"));
-        assert_eq!(plans[0].candidates.len(), 2);
-    }
-
-    #[test]
-    fn rank_nodes_preserves_multi_country_order_in_others() {
-        let a = node(ProtocolKind::Shadowsocks, "France · Paris · A", "1.1.1.1");
-        let b = node(ProtocolKind::Shadowsocks, "Japan · Tokyo · B", "1.1.1.2");
-        let c = node(
-            ProtocolKind::VlessReality,
-            "Germany · Berlin · C",
-            "1.1.1.3",
+        let plan = &plans[0];
+        assert_eq!(plan.group_tag.as_deref(), Some("active"));
+        assert_eq!(plan.mode, "fastest");
+        assert_eq!(plan.warm_class.as_deref(), Some("quic"));
+        let classes: Vec<&str> = plan
+            .candidates
+            .iter()
+            .map(|c| c.race_class.as_str())
+            .collect();
+        assert!(classes.contains(&"quic"));
+        assert!(classes.contains(&"nonraw-reality"));
+        assert!(classes.contains(&"record-fragment"));
+        assert!(!plan.candidates.iter().any(|c| c.id == "legacy-ss"));
+        let selector = plan.config["outbounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|outbound| outbound["tag"] == "active")
+            .unwrap();
+        assert_eq!(selector["type"], "selector");
+        let rules = plan.config["route"]["rules"].as_array().unwrap();
+        assert!(!rules.iter().any(|rule| rule["action"] == "route-options"));
+        assert_eq!(
+            plan.config["dns"]["servers"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()["type"],
+            "local"
         );
-        let ranked = rank_nodes(&[a, b, c], true);
-        assert_eq!(ranked[1].display_name, "Japan · Tokyo · B");
-        assert_eq!(ranked[2].display_name, "Germany · Berlin · C");
     }
 
     #[test]
@@ -963,16 +872,5 @@ mod tests {
         assert_eq!(result.len(), 2);
         assert_eq!(result[0].id, picked.id);
         assert_eq!(result[1].id, good_backup.id);
-
-        let all_bad: std::collections::HashSet<String> = [picked.id.clone(), bad_backup.id.clone()]
-            .into_iter()
-            .collect();
-        let fallback = filter_quarantined_preserving_primary(
-            vec![picked.clone(), bad_backup.clone()],
-            &all_bad,
-        );
-        assert_eq!(fallback.len(), 2);
-        assert_eq!(fallback[0].id, picked.id);
-        assert_eq!(fallback[1].id, bad_backup.id);
     }
 }

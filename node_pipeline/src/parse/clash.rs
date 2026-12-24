@@ -96,12 +96,32 @@ fn string_list(map: &Mapping, key: &str) -> Vec<String> {
 }
 
 fn transport(config: &mut NodeConfig, map: &Mapping) {
-    config.network = get_str(map, "network").map(str::to_ascii_lowercase);
+    config.network = get_str(map, "network")
+        .map(str::to_ascii_lowercase)
+        .filter(|network| {
+            matches!(
+                network.as_str(),
+                "ws" | "grpc" | "http" | "h2" | "httpupgrade" | "tcp"
+            )
+        });
+    if config.network.as_deref() == Some("h2") {
+        config.network = Some("http".into());
+    }
+    if config.network.as_deref() == Some("tcp") {
+        config.network = None;
+    }
     if let Some(options) = nested(map, "ws-opts") {
         config.path = get_str(options, "path").map(str::to_string);
         if let Some(headers) = nested(options, "headers") {
             config.host_header = get_ci_str(headers, "Host").map(str::to_string);
         }
+    }
+    if let Some(options) = nested(map, "httpupgrade-opts") {
+        config.path = get_str(options, "path").map(str::to_string);
+        config.host_header = get_str(options, "host").map(str::to_string).or_else(|| {
+            nested(options, "headers")
+                .and_then(|headers| get_ci_str(headers, "Host").map(str::to_string))
+        });
     }
     if let Some(options) = nested(map, "grpc-opts") {
         config.service_name = get_str(options, "grpc-service-name")

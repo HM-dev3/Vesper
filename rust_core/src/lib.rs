@@ -1,4 +1,6 @@
+pub mod crypto;
 pub mod directory_registry;
+pub mod diversity;
 pub mod integrity_registry;
 pub mod manifest;
 pub mod uri;
@@ -11,6 +13,8 @@ pub mod api;
 pub mod clash;
 #[cfg(feature = "ffi")]
 pub mod config_builder;
+#[cfg(feature = "ffi")]
+pub mod diagnostics;
 #[cfg(feature = "ffi")]
 pub mod dns_shield;
 #[cfg(feature = "ffi")]
@@ -26,21 +30,31 @@ pub mod integrity_android;
 #[cfg(all(feature = "ffi", target_os = "windows"))]
 pub mod integrity_windows;
 #[cfg(feature = "ffi")]
-mod loader;
+pub mod loader;
+#[cfg(feature = "ffi")]
+pub mod local_hint;
 #[cfg(feature = "ffi")]
 pub mod models;
+#[cfg(feature = "ffi")]
+pub mod net_fingerprint;
+#[cfg(feature = "ffi")]
+pub mod preresolve;
 #[cfg(feature = "ffi")]
 pub mod private_vault;
 #[cfg(feature = "ffi")]
 pub mod prober;
 #[cfg(feature = "ffi")]
+pub mod qa_proofs;
+#[cfg(feature = "ffi")]
 mod runtime;
 #[cfg(feature = "ffi")]
 pub mod secrets;
 #[cfg(feature = "ffi")]
-mod store;
+pub mod store;
 #[cfg(feature = "ffi")]
 pub mod supervisor;
+#[cfg(feature = "ffi")]
+pub mod version_feed;
 #[cfg(feature = "ffi")]
 pub mod warp;
 #[cfg(feature = "ffi")]

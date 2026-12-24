@@ -1567,12 +1567,14 @@ class TunnelConnectOptions {
   final String transport;
   final List<EndpointNode> nodes;
   final List<String> blockedPackages;
+  final String networkFingerprint;
 
   const TunnelConnectOptions({
     required this.mode,
     required this.transport,
     required this.nodes,
     required this.blockedPackages,
+    required this.networkFingerprint,
   });
 
   @override
@@ -1580,7 +1582,8 @@ class TunnelConnectOptions {
       mode.hashCode ^
       transport.hashCode ^
       nodes.hashCode ^
-      blockedPackages.hashCode;
+      blockedPackages.hashCode ^
+      networkFingerprint.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1590,7 +1593,8 @@ class TunnelConnectOptions {
           mode == other.mode &&
           transport == other.transport &&
           nodes == other.nodes &&
-          blockedPackages == other.blockedPackages;
+          blockedPackages == other.blockedPackages &&
+          networkFingerprint == other.networkFingerprint;
 }
 
 class TunnelMetrics {

@@ -51,6 +51,13 @@ async fn async_main() -> Result<()> {
         "race" => race(&args).await,
         "sweep" => sweep(&args).await,
         "firewall" => firewall(&args),
+        "diagnose" => diagnose(&args).await,
+        "stealth-proof" => stealth_proof(&args).await,
+        "heal-proof" => heal_proof(&args).await,
+        "live-auto-heal" => live_auto_heal(&args).await,
+        "rulesets" => rulesets(&args),
+        "ensure-warp" => ensure_warp(&args).await,
+        "connect-twice" => connect_twice(&args).await,
         _ => {
             println!(
                 "windows_qa platform <data_dir>\nwindows_qa proxy\nwindows_qa apps <data_dir>\nwindows_qa qr <data_dir> <image>\nwindows_qa tunnel <data_dir> <transport> <hold_secs|hold> [manifest] [sig]\nwindows_qa recover <data_dir>\nwindows_qa dns <data_dir> <port> [resolver]\nwindows_qa firewall <data_dir> <status|sync|block-wifi|block-mobile|allow|reset|cleanup> [exe] [label]\nwindows_qa sweep <data_dir> <manifest> <sig> [transport] [out_json]"
@@ -68,9 +75,9 @@ fn data_dir(args: &[String]) -> PathBuf {
 
 fn gate(args: &[String]) -> Result<()> {
     let directory = data_dir(args);
-    let version = args.get(3).cloned().unwrap_or_else(|| "1.1.0".into());
+    let version = args.get(3).cloned().unwrap_or_else(|| "1.1.1".into());
     api::init_core(Some(directory.display().to_string()))?;
-    let report = api::gate_offline(version, Some(2), false);
+    let report = api::gate_offline(version, Some(3), false);
     let guard = vpn_core::integrity::engine_guard("qa");
     println!(
         "{}",
@@ -93,45 +100,362 @@ fn gate(args: &[String]) -> Result<()> {
 /// both to the native gate. Nothing is bypassed; if the network or signature
 /// is bad the gate stays closed and the tunnel refuses to start.
 async fn gate_online() -> Result<()> {
-    let url = api::update_manifest_url();
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()?;
-    let response = client
-        .get(&url)
-        .send()
-        .await
-        .context("fetching version manifest")?;
-    let date = response
-        .headers()
-        .get(reqwest::header::DATE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| chrono::DateTime::parse_from_rfc2822(value).ok())
-        .map(|value| value.timestamp_millis())
-        .context("server Date header")?;
-    let manifest = response.bytes().await?.to_vec();
-    let sig_url = url.replace("version.json", "version.sig");
-    let signature = client
-        .get(&sig_url)
-        .send()
-        .await
-        .context("fetching version signature")?
-        .text()
-        .await?;
-    let report = api::gate_verify(
-        manifest,
-        signature.trim().to_string(),
-        date,
-        url,
-        "1.1.0".into(),
-        Some(2),
-        true,
-        false,
-    );
+    vpn_core::crypto::ensure_provider();
+    let client = vpn_core::version_feed::direct_client(Duration::from_millis(4_000))?;
+    let mut last_errors = Vec::new();
+    for url in vpn_core::integrity_registry::version_mirrors() {
+        let Ok(resp) = client.get(&url).send().await else {
+            last_errors.push(format!("{url}: network error"));
+            continue;
+        };
+        if !resp.status().is_success() {
+            last_errors.push(format!("{url}: HTTP {}", resp.status().as_u16()));
+            continue;
+        }
+        let date_ms = resp
+            .headers()
+            .get(reqwest::header::DATE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(vpn_core::version_feed::parse_http_date_ms);
+        let Some(date_ms) = date_ms else {
+            last_errors.push(format!("{url}: missing/invalid HTTP Date"));
+            continue;
+        };
+        let manifest = resp.bytes().await?.to_vec();
+        let sig_url = vpn_core::version_feed::version_signature_url(&url);
+        let Ok(sig_resp) = client.get(&sig_url).send().await else {
+            last_errors.push(format!("{sig_url}: sig network error"));
+            continue;
+        };
+        let signature = sig_resp.text().await?;
+        let pk = vpn_core::integrity_registry::version_public_key_hex();
+        if !vpn_core::version_feed::verify_version_signature(&manifest, signature.trim(), &pk) {
+            last_errors.push(format!("{url}: Ed25519 signature invalid"));
+            continue;
+        }
+        let report = api::gate_verify(
+            manifest,
+            signature.trim().to_string(),
+            date_ms,
+            url.clone(),
+            "1.1.1".into(),
+            Some(3),
+            true,
+            false,
+        );
+        println!(
+            "gate: status={} failure={:?} mirror={url} prior_errors={last_errors:?}",
+            report.status, report.failure
+        );
+        return Ok(());
+    }
+    bail!(
+        "all version.json mirrors failed: {}",
+        last_errors.join(" | ")
+    )
+}
+
+async fn load_nodes_arg(args: &[String], arg_index: usize) -> Result<Vec<EndpointNode>> {
+    let path = args
+        .get(arg_index)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("app/assets/directory/manifest.json"));
+    let sig_path = path
+        .parent()
+        .map(|dir| dir.join("manifest.sig"))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from("app/assets/directory/manifest.sig"));
+    let bytes = std::fs::read(&path)?;
+    let sig = std::fs::read_to_string(&sig_path)?;
+    let manifest = vpn_core::verify_signed_manifest(&bytes, sig.trim())?;
+    Ok(manifest
+        .locations
+        .into_iter()
+        .flat_map(|loc| loc.nodes.into_iter())
+        .collect())
+}
+
+async fn stealth_proof(args: &[String]) -> Result<()> {
+    let manifest_arg_idx = if args.get(2).is_some_and(|v| v.ends_with(".json")) {
+        2
+    } else {
+        3
+    };
+    let dir = args
+        .get(2)
+        .filter(|p| !p.ends_with(".json"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".tools/qa-proof-data"));
+    api::init_core(Some(dir.display().to_string()))?;
+    let nodes = load_nodes_arg(args, manifest_arg_idx).await?;
+    let proof = vpn_core::qa_proofs::prove_stealth_transports(nodes, 5).await;
+    println!("{}", serde_json::to_string_pretty(&proof)?);
+    Ok(())
+}
+
+async fn ensure_warp(args: &[String]) -> Result<()> {
+    let directory = data_dir(args);
+    api::init_core(Some(directory.display().to_string()))?;
+    let status = api::warp_ensure_device().await?;
     println!(
-        "gate: status={} failure={:?}",
-        report.status, report.failure
+        "{}",
+        serde_json::to_string_pretty(&json!({ "status": status }))?
     );
+    Ok(())
+}
+
+async fn connect_twice(args: &[String]) -> Result<()> {
+    let directory = data_dir(args);
+    let manifest_path = args
+        .get(3)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("app/assets/directory/manifest.json"));
+    let sig_path = args
+        .get(4)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("app/assets/directory/manifest.sig"));
+    let fingerprint = args.get(5).cloned().unwrap_or_default();
+    api::init_core(Some(directory.display().to_string()))?;
+    let mut prefs = api::get_preferences()?;
+    prefs.tunnel_mode = "fastest".into();
+    prefs.stealth_mode = "auto".into();
+    prefs.regional_bypass = "off".into();
+    api::save_preferences(prefs)?;
+    let _ = api::engine_support();
+    gate_online().await?;
+    let _ = api::warp_ensure_device().await;
+    let loaded =
+        api::load_directory_seed(std::fs::read(&manifest_path)?, std::fs::read(&sig_path)?)?;
+    let mut nodes: Vec<EndpointNode> = loaded
+        .manifest
+        .locations
+        .into_iter()
+        .flat_map(|location| location.nodes.into_iter())
+        .collect();
+    nodes.sort_by(|left, right| {
+        right
+            .quality_score
+            .partial_cmp(&left.quality_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| left.latency_ms.cmp(&right.latency_ms))
+    });
+    nodes.truncate(48);
+    let mut rounds = Vec::new();
+    for round in 0..2 {
+        if round == 1 {
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+        }
+        let started = Instant::now();
+        let status = api::tunnel_connect(TunnelConnectOptions {
+            mode: "fastest".into(),
+            transport: "proxy".into(),
+            nodes: nodes.clone(),
+            blocked_packages: Vec::new(),
+            network_fingerprint: fingerprint.clone(),
+        })
+        .await;
+        let connect_ms = started.elapsed().as_millis();
+        let mut throughput_val = Value::Null;
+        if status.phase == "connected" {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            if let Some(port) = status.mixed_port {
+                if let Ok(report) = throughput(port).await {
+                    throughput_val = report;
+                }
+            }
+        }
+        rounds.push(json!({
+            "round": round,
+            "connect_ms": connect_ms,
+            "status": status,
+            "throughput": throughput_val,
+        }));
+        let _ = api::tunnel_disconnect().await;
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({
+            "fingerprint": fingerprint,
+            "rounds": rounds,
+        }))?
+    );
+    Ok(())
+}
+
+fn rulesets(args: &[String]) -> Result<()> {
+    let directory = data_dir(args);
+    let ru_path = args
+        .get(3)
+        .cloned()
+        .unwrap_or_else(|| "app/assets/rulesets/direct-ru.srs".into());
+    let ir_path = args
+        .get(4)
+        .cloned()
+        .unwrap_or_else(|| "app/assets/rulesets/direct-ir.srs".into());
+    api::init_core(Some(directory.display().to_string()))?;
+    let ru = std::fs::read(&ru_path).with_context(|| ru_path.clone())?;
+    let ir = std::fs::read(&ir_path).with_context(|| ir_path.clone())?;
+    let installed = api::rulesets_install(ru, ir)?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({"installed": installed}))?
+    );
+    Ok(())
+}
+
+async fn live_auto_heal(args: &[String]) -> Result<()> {
+    let dir = args
+        .get(2)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".tools/live-heal-data"));
+    std::fs::create_dir_all(&dir)?;
+    api::init_core(Some(dir.display().to_string()))?;
+    let manifest_path = args
+        .get(3)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("app/assets/directory/manifest.json"));
+    let sig_path = args
+        .get(4)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("app/assets/directory/manifest.sig"));
+    let mut prefs = api::get_preferences()?;
+    prefs.stealth_mode = "stealth".into();
+    prefs.regional_bypass = "off".into();
+    api::save_preferences(prefs)?;
+    gate_online().await?;
+    let manifest_bytes = std::fs::read(&manifest_path)?;
+    let sig_bytes = std::fs::read(&sig_path)?;
+    let loaded = api::load_directory_seed(manifest_bytes, sig_bytes)?;
+    let all_nodes: Vec<EndpointNode> = loaded
+        .manifest
+        .locations
+        .into_iter()
+        .flat_map(|loc| loc.nodes.into_iter())
+        .collect();
+    if all_nodes.len() < 4 {
+        bail!("fewer than 4 race candidates available");
+    }
+    let connect_started = Instant::now();
+    let status = api::tunnel_connect(TunnelConnectOptions {
+        mode: "fastest".to_string(),
+        transport: "proxy".to_string(),
+        nodes: all_nodes,
+        blocked_packages: Vec::new(),
+        network_fingerprint: String::new(),
+    })
+    .await;
+    let connect_ms = connect_started.elapsed().as_millis();
+    if status.phase != "connected" {
+        bail!(
+            "stealth group connect failed: {} {}",
+            status.phase,
+            status.message.clone().unwrap_or_default()
+        );
+    }
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let mut rounds = Vec::new();
+    for _ in 0..2 {
+        rounds.push(vpn_core::supervisor::qa_auto_heal_once().await);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let disconnect = api::tunnel_disconnect().await?;
+    let all_ok = rounds.iter().all(|r| {
+        r["healed"] == json!(true)
+            && r["under_3s"] == json!(true)
+            && r["changed_target"] == json!(true)
+            && r["post_heal_64kib_ok"] == json!(true)
+    });
+    let out = json!({
+        "ok": all_ok,
+        "engine_version": vpn_core::engine::PINNED_ENGINE_VERSION,
+        "connect_ms": connect_ms,
+        "initial_status": status,
+        "rounds": rounds,
+        "disconnect_phase": disconnect.phase,
+    });
+    println!("{}", serde_json::to_string_pretty(&out)?);
+    if !all_ok {
+        bail!("live auto-heal did not satisfy 3s diverse swap + 64 KiB criteria");
+    }
+    Ok(())
+}
+
+async fn heal_proof(args: &[String]) -> Result<()> {
+    let manifest_arg_idx = if args.get(2).is_some_and(|v| v.ends_with(".json")) {
+        2
+    } else {
+        3
+    };
+    let dir = args
+        .get(2)
+        .filter(|p| !p.ends_with(".json"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".tools/qa-proof-data"));
+    api::init_core(Some(dir.display().to_string()))?;
+    let nodes = load_nodes_arg(args, manifest_arg_idx).await?;
+    let proof = vpn_core::qa_proofs::prove_simulated_stall_heal(nodes).await;
+    println!("{}", serde_json::to_string_pretty(&proof)?);
+    Ok(())
+}
+
+async fn diagnose(args: &[String]) -> Result<()> {
+    let dir = args
+        .get(2)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(".tools/qa-diag-data"));
+    api::init_core(Some(dir.display().to_string()))?;
+    let manifest_path = args
+        .get(3)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("app/assets/directory/manifest.json"));
+    let sig_path = args
+        .get(4)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("app/assets/directory/manifest.sig"));
+    let manifest_bytes = std::fs::read(&manifest_path)
+        .with_context(|| format!("reading {}", manifest_path.display()))?;
+    let sig_text = std::fs::read_to_string(&sig_path)
+        .with_context(|| format!("reading {}", sig_path.display()))?;
+    let manifest = vpn_core::verify_signed_manifest(&manifest_bytes, sig_text.trim())
+        .context("verifying directory signature")?;
+    let nodes: Vec<EndpointNode> = manifest
+        .locations
+        .iter()
+        .flat_map(|loc| loc.nodes.iter().cloned())
+        .collect();
+    let transport_label = args.get(5).cloned().unwrap_or_else(|| {
+        let alias = host_powershell(
+            "(Get-NetConnectionProfile | Select-Object -First 1).InterfaceAlias",
+            Duration::from_secs(5),
+        )
+        .unwrap_or_else(|_| "Host".into());
+        let trimmed = alias.trim();
+        if trimmed.to_ascii_lowercase().contains("wi-fi")
+            || trimmed.to_ascii_lowercase().contains("wlan")
+        {
+            "Wi-Fi".to_string()
+        } else if trimmed.to_ascii_lowercase().contains("ethernet") {
+            format!("Ethernet ({trimmed})")
+        } else {
+            format!("Windows host network ({trimmed})")
+        }
+    });
+    let os_label = {
+        let caption = host_powershell(
+            "(Get-CimInstance Win32_OperatingSystem).Caption",
+            Duration::from_secs(5),
+        )
+        .unwrap_or_else(|_| "Windows".into());
+        format!("{} ({})", caption.trim(), std::env::consts::ARCH)
+    };
+    let report = vpn_core::diagnostics::run_full_host_diagnostic(
+        nodes,
+        "Vesper 1.1.1+3 (Windows test)",
+        &os_label,
+        &transport_label,
+    )
+    .await;
+    println!("{report}");
     Ok(())
 }
 
@@ -222,9 +546,14 @@ async fn tunnel(args: &[String]) -> Result<()> {
     let tunnel_mode = args.get(8).cloned().unwrap_or_else(|| "global".into());
     let qa_options = args.get(9).cloned().unwrap_or_default();
     api::init_core(Some(directory.display().to_string()))?;
+    if qa_options.contains("ru") {
+        std::env::set_var("VESPER_COUNTRY_HINT", "ru-RU");
+    }
+    if qa_options.contains("ir") {
+        std::env::set_var("VESPER_COUNTRY_HINT", "ir-IR");
+    }
     let original_preferences = if qa_options.contains("killswitch")
         || qa_options.contains("split")
-        || qa_options.contains("stealth")
         || qa_options.contains("ru")
         || qa_options.contains("ir")
     {
@@ -233,14 +562,11 @@ async fn tunnel(args: &[String]) -> Result<()> {
             if qa_options.contains("killswitch") {
                 prefs.kill_switch = true;
             }
-            if qa_options.contains("stealth") {
-                prefs.stealth_mode = "stealth".into();
-            }
             if qa_options.contains("ru") {
-                prefs.regional_bypass = "ru".into();
+                prefs.regional_bypass = "auto".into();
             }
             if qa_options.contains("ir") {
-                prefs.regional_bypass = "ir".into();
+                prefs.regional_bypass = "auto".into();
             }
             if qa_options.contains("split")
                 && !prefs
@@ -270,13 +596,25 @@ async fn tunnel(args: &[String]) -> Result<()> {
     if !pick.is_empty() {
         nodes.sort_by_key(|node| !node.display_name.contains(&pick));
     }
-    nodes.truncate(24);
+    if tunnel_mode == "fastest" {
+        nodes.sort_by(|left, right| {
+            right
+                .quality_score
+                .partial_cmp(&left.quality_score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| left.latency_ms.cmp(&right.latency_ms))
+        });
+        nodes.truncate(48);
+    } else {
+        nodes.truncate(24);
+    }
     if nodes.is_empty() {
         bail!("the signed directory contains no nodes");
     }
     let (mode, nodes) = match tunnel_mode.as_str() {
         "warp" => ("warp_fast_shield".to_string(), Vec::new()),
         "double" => ("double_hop".to_string(), nodes),
+        "fastest" => ("fastest".to_string(), nodes),
         _ => ("global_location".to_string(), nodes),
     };
     println!(
@@ -295,6 +633,7 @@ async fn tunnel(args: &[String]) -> Result<()> {
             transport: transport.into(),
             nodes,
             blocked_packages: Vec::new(),
+            network_fingerprint: String::new(),
         })
         .await;
         let kill_switch = api::windows_kill_switch_status();
@@ -396,6 +735,7 @@ async fn throughput(port: u16) -> Result<Value> {
 }
 
 async fn measure_source(port: u16, url: &str) -> Result<Value> {
+    vpn_core::crypto::ensure_provider();
     let client = reqwest::Client::builder()
         .proxy(reqwest::Proxy::all(format!("socks5h://127.0.0.1:{port}"))?)
         .timeout(Duration::from_secs(90))
@@ -421,6 +761,7 @@ async fn node_probe(port: u16) -> Value {
         Ok(proxy) => proxy,
         Err(error) => return json!({ "ok": false, "error": format!("{error:#}") }),
     };
+    vpn_core::crypto::ensure_provider();
     let client = match reqwest::Client::builder()
         .proxy(proxy)
         .timeout(Duration::from_secs(25))
@@ -489,6 +830,7 @@ async fn sweep_node(index: usize, node: &EndpointNode, transport: &str) -> Value
         transport: transport.to_string(),
         nodes: vec![node.clone()],
         blocked_packages: Vec::new(),
+        network_fingerprint: String::new(),
     })
     .await;
     let connect_ms = started.elapsed().as_millis() as u64;
@@ -849,6 +1191,40 @@ async fn dns(args: &[String]) -> Result<()> {
             "override_allowed": override_allowed,
             "override_clear_ok": override_clear.is_ok(),
             "override_reblocked": override_reblocked,
+        }))?
+    );
+    let os_resolve_example = host_powershell(
+        "(Resolve-DnsName example.com -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue | Select-Object -First 3 Name,IPAddress | ConvertTo-Json -Compress)",
+        Duration::from_secs(15),
+    )
+    .unwrap_or_default();
+    let os_resolve_blocked = host_powershell(
+        "(Resolve-DnsName telemetry.001-studio.com -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue | Select-Object -First 3 Name,IPAddress | ConvertTo-Json -Compress)",
+        Duration::from_secs(15),
+    )
+    .unwrap_or_default();
+    let system_dns_servers = host_powershell(
+        "(Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -notmatch 'Loopback' -and $_.ServerAddresses.Count -gt 0 } | Select-Object InterfaceAlias,ServerAddresses | ConvertTo-Json -Compress)",
+        Duration::from_secs(15),
+    )
+    .unwrap_or_default();
+    let working_set_bytes = host_powershell(
+        "[System.Diagnostics.Process]::GetCurrentProcess().WorkingSet64",
+        Duration::from_secs(10),
+    )
+    .unwrap_or_default();
+    let block_started = Instant::now();
+    let block_timing = resolve(port, "telemetry.001-studio.com").await;
+    let block_probe_ms = block_started.elapsed().as_millis();
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({
+            "os_resolve_example": os_resolve_example.trim(),
+            "os_resolve_blocked": os_resolve_blocked.trim(),
+            "system_dns_servers": system_dns_servers.trim(),
+            "working_set_bytes": working_set_bytes.trim(),
+            "block_ok": block_timing.is_ok(),
+            "block_probe_ms": block_probe_ms,
         }))?
     );
     let gaming_started = Instant::now();

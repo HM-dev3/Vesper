@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-const MAX_SAMPLES: usize = 96;
+pub const ROLLING_WINDOW: usize = 6;
 const MAX_AGE_SECS: u64 = 30 * 24 * 3600;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -57,12 +57,37 @@ impl UptimeState {
         }
     }
 
+    pub fn rolling(&self, node_id: &str) -> (f32, usize) {
+        let Some(history) = self.nodes.get(node_id) else {
+            return (0.5, 0);
+        };
+        let window: Vec<bool> = history
+            .samples
+            .iter()
+            .rev()
+            .take(ROLLING_WINDOW)
+            .copied()
+            .collect();
+        if window.is_empty() {
+            return (0.5, 0);
+        }
+        let attempts = window.len() as f32;
+        let successes = window.iter().filter(|sample| **sample).count() as f32;
+        (successes / attempts, window.len())
+    }
+
     pub fn ratio(&self, node_id: &str) -> f32 {
         let Some(history) = self.nodes.get(node_id) else {
             return 0.5;
         };
-        let attempts = history.samples.len() as f64;
-        let successes = history.samples.iter().filter(|sample| **sample).count() as f64;
+        let attempts = history.samples.len().min(ROLLING_WINDOW) as f64;
+        let successes = history
+            .samples
+            .iter()
+            .rev()
+            .take(ROLLING_WINDOW)
+            .filter(|sample| **sample)
+            .count() as f64;
         (((successes + 1.0) / (attempts + 2.0)) as f32).clamp(0.0, 1.0)
     }
 
@@ -71,8 +96,8 @@ impl UptimeState {
         for (node_id, success) in attempts {
             let entry = self.nodes.entry(node_id.clone()).or_default();
             entry.samples.push(*success);
-            if entry.samples.len() > MAX_SAMPLES {
-                let excess = entry.samples.len() - MAX_SAMPLES;
+            if entry.samples.len() > ROLLING_WINDOW {
+                let excess = entry.samples.len() - ROLLING_WINDOW;
                 entry.samples.drain(0..excess);
             }
             entry.last_seen = now;
@@ -131,14 +156,37 @@ mod tests {
         let path = dir.path().join("state/uptime.json");
         let mut state = UptimeState::load(&path).unwrap();
         state.record(&[("node-b".into(), true)]);
-        for _ in 0..(MAX_SAMPLES + 10) {
+        for _ in 0..(ROLLING_WINDOW + 3) {
             state.record(&[("node-b".into(), true)]);
         }
         state.save().unwrap();
 
         let reloaded = UptimeState::load(&path).unwrap();
-        assert_eq!(reloaded.nodes["node-b"].samples.len(), MAX_SAMPLES);
-        assert!(reloaded.ratio("node-b") > 0.98);
+        assert_eq!(reloaded.nodes["node-b"].samples.len(), ROLLING_WINDOW);
+        let (raw, samples) = reloaded.rolling("node-b");
+        assert_eq!(samples, ROLLING_WINDOW);
+        assert!((raw - 1.0).abs() < 1e-6);
+        assert!(reloaded.ratio("node-b") > 0.85);
+    }
+
+    #[test]
+    fn flaky_nodes_drop_below_eighty_percent_within_the_rolling_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = UptimeState::load(&dir.path().join("uptime.json")).unwrap();
+        state.record(&[
+            ("flaky".into(), true),
+            ("flaky".into(), false),
+            ("flaky".into(), false),
+            ("flaky".into(), true),
+            ("flaky".into(), false),
+            ("flaky".into(), true),
+        ]);
+        let (raw, samples) = state.rolling("flaky");
+        assert_eq!(samples, 6);
+        assert!(raw < 0.80);
+        let (new_raw, new_samples) = state.rolling("fresh");
+        assert_eq!(new_samples, 0);
+        assert!((new_raw - 0.5).abs() < 1e-6);
     }
 
     #[test]

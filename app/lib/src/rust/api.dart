@@ -149,6 +149,16 @@ Future<WarpStatus> warpEnsureDevice() =>
 Future<TunnelStatus> tunnelConnect({required TunnelConnectOptions options}) =>
     RustLib.instance.api.crateApiTunnelConnect(options: options);
 
+Future<void> recordNetworkWinner({
+  required String fingerprint,
+  required String winningClass,
+  required List<String> nodeIds,
+}) => RustLib.instance.api.crateApiRecordNetworkWinner(
+  fingerprint: fingerprint,
+  winningClass: winningClass,
+  nodeIds: nodeIds,
+);
+
 Future<TunnelStatus> tunnelDisconnect() =>
     RustLib.instance.api.crateApiTunnelDisconnect();
 
@@ -353,3 +363,41 @@ Future<void> windowsDnsClearRuntimeOverrides() =>
 
 Future<WindowsRecoveryStatus> windowsRecoveryReport() =>
     RustLib.instance.api.crateApiWindowsRecoveryReport();
+
+Future<String> diagnosticPrepare({
+  required List<EndpointNode> nodes,
+  required String appVersion,
+  required String osLabel,
+  required String transportLabel,
+  required int loadedNodes,
+  required int loadedStealth,
+  required String loadedSource,
+  required String stealthMode,
+  required String regionalBypass,
+}) => RustLib.instance.api.crateApiDiagnosticPrepare(
+  nodes: nodes,
+  appVersion: appVersion,
+  osLabel: osLabel,
+  transportLabel: transportLabel,
+  loadedNodes: loadedNodes,
+  loadedStealth: loadedStealth,
+  loadedSource: loadedSource,
+  stealthMode: stealthMode,
+  regionalBypass: regionalBypass,
+);
+
+Future<String> diagnosticDesktopProtocols({
+  required String planConfigJson,
+  required String targetsJson,
+}) => RustLib.instance.api.crateApiDiagnosticDesktopProtocols(
+  planConfigJson: planConfigJson,
+  targetsJson: targetsJson,
+);
+
+Future<String> diagnosticFormatReport({
+  required String prepJson,
+  required String resultsEnvelopeJson,
+}) => RustLib.instance.api.crateApiDiagnosticFormatReport(
+  prepJson: prepJson,
+  resultsEnvelopeJson: resultsEnvelopeJson,
+);

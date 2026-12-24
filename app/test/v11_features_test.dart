@@ -400,7 +400,7 @@ void main() {
     expect(firewall.restrictedCount, 0);
   });
 
-  testWidgets('Stealth Bypass and Regional Direct Bypass selectors persist choices', (
+  testWidgets('Bypass Local Domestic Traffic Off/Auto and Adaptive Fastest persist choices', (
     tester,
   ) async {
     final harness = _Harness();
@@ -411,26 +411,30 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('STEALTH BYPASS'),
+      find.text('Adaptive Fastest'),
       220,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('STEALTH BYPASS'), findsOneWidget);
-    await tester.tap(find.text('Stealth').first);
-    await tester.pump();
-    expect(harness.prefs.stealthCalls, contains('stealth'));
-    expect(harness.prefs.value.stealthMode, 'stealth');
+    expect(find.text('Adaptive Fastest'), findsOneWidget);
+    expect(find.text('STEALTH BYPASS'), findsNothing);
 
     await tester.scrollUntilVisible(
-      find.text('REGIONAL DIRECT BYPASS'),
+      find.text('BYPASS LOCAL DOMESTIC TRAFFIC'),
       220,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('REGIONAL DIRECT BYPASS'), findsOneWidget);
-    await tester.tap(find.text('Russia').first);
+    expect(find.text('BYPASS LOCAL DOMESTIC TRAFFIC'), findsOneWidget);
+    expect(find.text('REGIONAL DIRECT BYPASS'), findsNothing);
+    final autoChip = find.text('Auto');
+    expect(autoChip, findsWidgets);
+    await tester.tap(autoChip.first);
     await tester.pump();
-    expect(harness.prefs.regionalCalls, contains('ru'));
-    expect(harness.prefs.value.regionalBypass, 'ru');
+    expect(harness.prefs.regionalCalls, contains('auto'));
+    expect(harness.prefs.value.regionalBypass, 'auto');
+    await tester.tap(find.text('Off').last);
+    await tester.pump();
+    expect(harness.prefs.regionalCalls, contains('off'));
+    expect(harness.prefs.value.regionalBypass, 'off');
 
     await tester.scrollUntilVisible(
       find.text('App Firewall'),

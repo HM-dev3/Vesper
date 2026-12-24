@@ -6,6 +6,37 @@ use crate::config::Tiers;
 use crate::geo::GeoLocation;
 use crate::parse::NodeDraft;
 
+fn draft_priority(node: &NodeDraft) -> f32 {
+    if node.protocol == vpn_core::ProtocolKind::Shadowsocks
+        && node
+            .config
+            .method
+            .as_deref()
+            .is_some_and(|m| m.starts_with("2022-"))
+    {
+        return 1.02;
+    }
+    if node.protocol == vpn_core::ProtocolKind::VlessReality
+        && matches!(
+            node.config.network.as_deref(),
+            Some("grpc" | "ws" | "httpupgrade")
+        )
+    {
+        return 1.01;
+    }
+    node.protocol.stealth_weight()
+}
+
+trait DraftSchedulePriority {
+    fn schedule_priority(&self) -> f32;
+}
+
+impl DraftSchedulePriority for NodeDraft {
+    fn schedule_priority(&self) -> f32 {
+        draft_priority(self)
+    }
+}
+
 pub fn schedule(
     candidates: Vec<(NodeDraft, Option<GeoLocation>)>,
     tiers: &Tiers,
@@ -31,9 +62,8 @@ pub fn schedule(
         .map(|mut nodes| {
             nodes.sort_by(|left, right| {
                 right
-                    .protocol
-                    .stealth_weight()
-                    .partial_cmp(&left.protocol.stealth_weight())
+                    .schedule_priority()
+                    .partial_cmp(&left.schedule_priority())
                     .unwrap_or(std::cmp::Ordering::Equal)
                     .then_with(|| left.host.cmp(&right.host))
                     .then_with(|| left.port.cmp(&right.port))

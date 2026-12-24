@@ -31,6 +31,8 @@ class AndroidTunnelController extends TunnelController {
   DateTime? _ignoreConnectedUntil;
   final Set<String> _quarantinedThisAttempt = <String>{};
   final Set<String> _healedThisAttempt = <String>{};
+  String _currentFingerprint = '';
+  int _recordedEpoch = -1;
   static bool _adblockInstalled = false;
 
   Future<List<String>> _blockedPackagesNow() async {
@@ -173,6 +175,9 @@ class AndroidTunnelController extends TunnelController {
         notifyListeners();
       }
       await (_adblockFuture ??= _installAdblockIfEnabled());
+      _currentFingerprint = await _bridge
+          .networkFingerprint()
+          .catchError((_) => '');
       final consent = await _bridge.prepareVpn();
       if (!consent) {
         throw const TunnelException(
@@ -186,8 +191,11 @@ class AndroidTunnelController extends TunnelController {
         options: TunnelConnectOptions(
           mode: mode,
           transport: 'tun',
-          nodes: nodes.take(12).toList(growable: false),
+          nodes: nodes
+              .take(mode == 'fastest' ? 48 : 12)
+              .toList(growable: false),
           blockedPackages: blockedPackages,
+          networkFingerprint: _currentFingerprint,
         ),
       );
       if (epoch != _connectEpoch) {
@@ -420,6 +428,23 @@ class AndroidTunnelController extends TunnelController {
           phase: TunnelPhase.connected,
           message: status.message,
         );
+        final winnerClass = (state['winnerClass'] as String?) ?? '';
+        if (winnerClass.isNotEmpty && _recordedEpoch != _connectEpoch) {
+          _recordedEpoch = _connectEpoch;
+          unawaited(
+            rust
+                .recordNetworkWinner(
+                  fingerprint: _currentFingerprint,
+                  winningClass: winnerClass,
+                  nodeIds: const <String>[],
+                )
+                .catchError((Object error) {
+                  debugPrint(
+                    'Network profile save failed: ${describeError(error)}',
+                  );
+                }),
+          );
+        }
         final startedAt = _connectStartedAt;
         if (startedAt != null) {
           debugPrint(

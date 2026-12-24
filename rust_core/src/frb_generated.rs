@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2017235472;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -436731098;
 
 // Section: executor
 
@@ -218,6 +218,143 @@ fn wire__crate__api__delete_private_server_impl(
                         let output_ok = crate::api::delete_private_server(api_id)?;
                         std::result::Result::Ok(output_ok)
                     })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__diagnostic_desktop_protocols_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "diagnostic_desktop_protocols",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_plan_config_json = <String>::sse_decode(&mut deserializer);
+            let api_targets_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::diagnostic_desktop_protocols(
+                                api_plan_config_json,
+                                api_targets_json,
+                            )
+                            .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__diagnostic_format_report_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "diagnostic_format_report",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_prep_json = <String>::sse_decode(&mut deserializer);
+            let api_results_envelope_json = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::diagnostic_format_report(
+                        api_prep_json,
+                        api_results_envelope_json,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__diagnostic_prepare_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "diagnostic_prepare",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_nodes = <Vec<crate::manifest::EndpointNode>>::sse_decode(&mut deserializer);
+            let api_app_version = <String>::sse_decode(&mut deserializer);
+            let api_os_label = <String>::sse_decode(&mut deserializer);
+            let api_transport_label = <String>::sse_decode(&mut deserializer);
+            let api_loaded_nodes = <u32>::sse_decode(&mut deserializer);
+            let api_loaded_stealth = <u32>::sse_decode(&mut deserializer);
+            let api_loaded_source = <String>::sse_decode(&mut deserializer);
+            let api_stealth_mode = <String>::sse_decode(&mut deserializer);
+            let api_regional_bypass = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::diagnostic_prepare(
+                                api_nodes,
+                                api_app_version,
+                                api_os_label,
+                                api_transport_label,
+                                api_loaded_nodes,
+                                api_loaded_stealth,
+                                api_loaded_source,
+                                api_stealth_mode,
+                                api_regional_bypass,
+                            )
+                            .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
                 )
             }
         },
@@ -1605,6 +1742,47 @@ fn wire__crate__api__quarantined_node_ids_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
                         let output_ok = crate::api::quarantined_node_ids()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__record_network_winner_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "record_network_winner",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_fingerprint = <String>::sse_decode(&mut deserializer);
+            let api_winning_class = <String>::sse_decode(&mut deserializer);
+            let api_node_ids = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::record_network_winner(
+                            api_fingerprint,
+                            api_winning_class,
+                            api_node_ids,
+                        )?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -3516,6 +3694,9 @@ impl SseDecode for crate::manifest::EndpointNode {
         let mut var_exitIp = <String>::sse_decode(deserializer);
         let mut var_verifiedAt = <u64>::sse_decode(deserializer);
         let mut var_config = <crate::manifest::NodeConfig>::sse_decode(deserializer);
+        let mut var_transport = <String>::sse_decode(deserializer);
+        let mut var_asnGroup = <String>::sse_decode(deserializer);
+        let mut var_tspuThrottledAsn = <bool>::sse_decode(deserializer);
         return crate::manifest::EndpointNode {
             id: var_id,
             host: var_host,
@@ -3535,6 +3716,9 @@ impl SseDecode for crate::manifest::EndpointNode {
             exit_ip: var_exitIp,
             verified_at: var_verifiedAt,
             config: var_config,
+            transport: var_transport,
+            asn_group: var_asnGroup,
+            tspu_throttled_asn: var_tspuThrottledAsn,
         };
     }
 }
@@ -4301,11 +4485,13 @@ impl SseDecode for crate::models::TunnelConnectOptions {
         let mut var_transport = <String>::sse_decode(deserializer);
         let mut var_nodes = <Vec<crate::manifest::EndpointNode>>::sse_decode(deserializer);
         let mut var_blockedPackages = <Vec<String>>::sse_decode(deserializer);
+        let mut var_networkFingerprint = <String>::sse_decode(deserializer);
         return crate::models::TunnelConnectOptions {
             mode: var_mode,
             transport: var_transport,
             nodes: var_nodes,
             blocked_packages: var_blockedPackages,
+            network_fingerprint: var_networkFingerprint,
         };
     }
 }
@@ -4545,92 +4731,96 @@ fn pde_ffi_dispatcher_primary_impl(
         3 => wire__crate__api__android_prepare_dns_shield_impl(port, ptr, rust_vec_len, data_len),
         4 => wire__crate__api__android_prepare_tunnel_impl(port, ptr, rust_vec_len, data_len),
         5 => wire__crate__api__delete_private_server_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__diagnostics_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__dns_clear_overrides_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__dns_custom_resolvers_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__dns_delete_custom_resolver_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__dns_filter_settings_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__dns_filter_update_start_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__dns_filter_update_status_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__dns_overrides_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__dns_presets_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__dns_race_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__dns_remove_override_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__dns_save_custom_resolver_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__dns_save_settings_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__dns_set_override_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__dns_settings_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__engine_support_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__fastest_race_cancel_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__fastest_race_start_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__fastest_race_status_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__firewall_blocked_ids_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__firewall_remove_rule_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__firewall_reset_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__firewall_rules_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__firewall_save_rule_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__gate_offline_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__gate_verify_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__get_preferences_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__import_private_servers_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__init_core_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__integrity_status_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__load_cached_directory_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__load_directory_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__load_directory_seed_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__ping_nodes_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__private_servers_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__probe_private_server_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__quarantine_nodes_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__quarantine_nodes_for_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__quarantined_node_ids_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__rulesets_install_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__save_preferences_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__save_private_server_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__set_ui_theme_light_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__socials_authorize_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__socials_digest_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__socials_list_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__tunnel_connect_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__tunnel_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__tunnel_metrics_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__tunnel_status_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__ui_theme_light_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__update_manifest_url_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__warp_device_status_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__warp_ensure_device_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__windows_decode_qr_image_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__windows_dns_apply_override_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__windows_dns_clear_runtime_overrides_impl(
+        6 => wire__crate__api__diagnostic_desktop_protocols_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__diagnostic_format_report_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__diagnostic_prepare_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__diagnostics_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__dns_clear_overrides_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__dns_custom_resolvers_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__dns_delete_custom_resolver_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__dns_filter_settings_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__dns_filter_update_start_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__dns_filter_update_status_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__dns_overrides_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__dns_presets_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__dns_race_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__dns_remove_override_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__dns_save_custom_resolver_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__dns_save_settings_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__dns_set_override_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__dns_settings_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__engine_support_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__fastest_race_cancel_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__fastest_race_start_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__fastest_race_status_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__firewall_blocked_ids_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__firewall_remove_rule_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__firewall_reset_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__firewall_rules_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__firewall_save_rule_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__gate_offline_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__gate_verify_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__get_preferences_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__import_private_servers_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__init_core_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__integrity_status_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__load_cached_directory_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__load_directory_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__load_directory_seed_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__ping_nodes_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__private_servers_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__probe_private_server_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__quarantine_nodes_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__quarantine_nodes_for_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__quarantined_node_ids_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__record_network_winner_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__rulesets_install_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__save_preferences_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__save_private_server_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__set_ui_theme_light_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__socials_authorize_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__socials_digest_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__socials_list_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__tunnel_connect_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__tunnel_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__tunnel_metrics_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__tunnel_status_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__ui_theme_light_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__update_manifest_url_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__warp_device_status_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__warp_ensure_device_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__windows_decode_qr_image_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__windows_dns_apply_override_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__windows_dns_clear_runtime_overrides_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        63 => wire__crate__api__windows_dns_connect_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__windows_dns_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__windows_dns_live_impl(port, ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__windows_dns_reload_filter_impl(port, ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__windows_dns_set_screen_impl(port, ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__windows_dns_status_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__windows_dns_toggle_gaming_impl(port, ptr, rust_vec_len, data_len),
-        70 => wire__crate__api__windows_firewall_cleanup_impl(port, ptr, rust_vec_len, data_len),
-        71 => wire__crate__api__windows_firewall_status_impl(port, ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__windows_firewall_sync_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__windows_import_qr_clipboard_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__windows_installed_apps_impl(port, ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__windows_kill_switch_status_impl(port, ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__windows_pick_executable_impl(port, ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__windows_pick_image_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__windows_platform_status_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__windows_recovery_report_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__windows_relaunch_elevated_impl(port, ptr, rust_vec_len, data_len),
-        81 => {
+        67 => wire__crate__api__windows_dns_connect_impl(port, ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__windows_dns_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__windows_dns_live_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__windows_dns_reload_filter_impl(port, ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__windows_dns_set_screen_impl(port, ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__windows_dns_status_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__windows_dns_toggle_gaming_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__windows_firewall_cleanup_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__windows_firewall_status_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__windows_firewall_sync_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__windows_import_qr_clipboard_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__windows_installed_apps_impl(port, ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__windows_kill_switch_status_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__windows_pick_executable_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__windows_pick_image_impl(port, ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__windows_platform_status_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__windows_recovery_report_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__windows_relaunch_elevated_impl(port, ptr, rust_vec_len, data_len),
+        85 => {
             wire__crate__api__windows_set_launch_at_startup_impl(port, ptr, rust_vec_len, data_len)
         }
-        82 => wire__crate__api__windows_wlan_disengage_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__windows_wlan_engage_impl(port, ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__windows_wlan_status_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__windows_wlan_disengage_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__windows_wlan_engage_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__windows_wlan_status_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5180,6 +5370,9 @@ impl flutter_rust_bridge::IntoDart for crate::manifest::EndpointNode {
             self.exit_ip.into_into_dart().into_dart(),
             self.verified_at.into_into_dart().into_dart(),
             self.config.into_into_dart().into_dart(),
+            self.transport.into_into_dart().into_dart(),
+            self.asn_group.into_into_dart().into_dart(),
+            self.tspu_throttled_asn.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5661,6 +5854,7 @@ impl flutter_rust_bridge::IntoDart for crate::models::TunnelConnectOptions {
             self.transport.into_into_dart().into_dart(),
             self.nodes.into_into_dart().into_dart(),
             self.blocked_packages.into_into_dart().into_dart(),
+            self.network_fingerprint.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6208,6 +6402,9 @@ impl SseEncode for crate::manifest::EndpointNode {
         <String>::sse_encode(self.exit_ip, serializer);
         <u64>::sse_encode(self.verified_at, serializer);
         <crate::manifest::NodeConfig>::sse_encode(self.config, serializer);
+        <String>::sse_encode(self.transport, serializer);
+        <String>::sse_encode(self.asn_group, serializer);
+        <bool>::sse_encode(self.tspu_throttled_asn, serializer);
     }
 }
 
@@ -6759,6 +6956,7 @@ impl SseEncode for crate::models::TunnelConnectOptions {
         <String>::sse_encode(self.transport, serializer);
         <Vec<crate::manifest::EndpointNode>>::sse_encode(self.nodes, serializer);
         <Vec<String>>::sse_encode(self.blocked_packages, serializer);
+        <String>::sse_encode(self.network_fingerprint, serializer);
     }
 }
 

@@ -301,6 +301,14 @@ class DirectoryController extends ChangeNotifier {
       // The Rust core walks the primary source and the three signed mirrors
       // with short per-mirror timeouts and falls back to the verified cache.
       final loaded = await rust.loadDirectory(url: target);
+      final current = _manifest;
+      if (current != null &&
+          loaded.manifest.generatedAt < current.generatedAt) {
+        _syncNote =
+            'Kept the newer signed directory; the mirror copy is older.';
+        debugPrint('Directory downgrade blocked: mirror=${loaded.manifest.generatedAt} current=${current.generatedAt}');
+        return;
+      }
       _apply(loaded);
       _pings.clear();
       _lastLatencyRefresh = null;

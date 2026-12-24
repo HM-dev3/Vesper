@@ -599,6 +599,9 @@ mod tests {
             exit_ip: exit.into(),
             verified_at: 0,
             config: NodeConfig::default(),
+            transport: String::new(),
+            asn_group: String::new(),
+            tspu_throttled_asn: false,
         }
     }
 

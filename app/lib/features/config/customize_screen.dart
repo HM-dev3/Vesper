@@ -115,6 +115,13 @@ class _CustomizeScreenState extends State<CustomizeScreen> {
           child: Column(
             children: [
               MonoChoiceRow(
+                title: 'Adaptive Fastest',
+                subtitle:
+                    'Auto-negotiates WARP, Hysteria2, Reality and fragmented TLS',
+                selected: mode == 'fastest',
+                onTap: () => preferences.setTunnelMode('fastest'),
+              ),
+              MonoChoiceRow(
                 title: 'Fast Shield',
                 subtitle: 'Cloudflare WARP · automatic, no location pick',
                 selected: mode == 'warp_fast_shield',
@@ -136,50 +143,22 @@ class _CustomizeScreenState extends State<CustomizeScreen> {
           ),
         ),
         MonoSection(
-          title: 'Stealth Bypass',
+          title: 'Bypass Local Domestic Traffic',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               MonoSegmented(
-                values: const [('auto', 'Auto'), ('stealth', 'Stealth')],
-                selected: preferences.value.stealthMode == 'stealth'
-                    ? 'stealth'
-                    : 'auto',
-                onSelected: preferences.setStealthMode,
-              ),
-              const SizedBox(height: 8),
-              VText(
-                preferences.value.stealthMode == 'stealth'
-                    ? 'DPI Bypass for Russia & Iran · prefers VLESS Reality, Hysteria2, TUIC and SS-2022 with TLS fragmentation.'
-                    : 'Engages Stealth Bypass automatically if the first handshake fails or stalls.',
-                style: AppTypography.ui(
-                  10.5,
-                  FontWeight.w400,
-                  color: AppColors.textMuted,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-        MonoSection(
-          title: 'Regional Direct Bypass',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              MonoSegmented(
-                values: const [
-                  ('off', 'Off'),
-                  ('ru', 'Russia'),
-                  ('ir', 'Iran'),
-                  ('lan', 'LAN'),
-                ],
-                selected: preferences.value.regionalBypass,
+                values: const [('off', 'Off'), ('auto', 'Auto')],
+                selected: preferences.value.regionalBypass == 'auto'
+                    ? 'auto'
+                    : 'off',
                 onSelected: preferences.setRegionalBypass,
               ),
               const SizedBox(height: 8),
               VText(
-                _regionalHint(preferences.value.regionalBypass),
+                preferences.value.regionalBypass == 'auto'
+                    ? 'Auto-detects your local region and keeps domestic sites and banking direct. Local LAN and private networks always stay direct.'
+                    : 'Route All · every site exits through the encrypted tunnel. Local LAN and private networks always stay direct.',
                 style: AppTypography.ui(
                   10.5,
                   FontWeight.w400,
@@ -475,18 +454,6 @@ class _CustomizeScreenState extends State<CustomizeScreen> {
         ],
       ],
     );
-  }
-
-  String _regionalHint(String value) {
-    return switch (value) {
-      'ru' =>
-        'Russia Direct · .ru, .рф and Russian banks & government sites stay direct. Local LAN & private networks always stay direct.',
-      'ir' =>
-        'Iran Direct · .ir and Iranian banks & domestic services stay direct. Local LAN & private networks always stay direct.',
-      'lan' =>
-        'Local LAN & Private · only local and private networks stay direct.',
-      _ => 'Route All · every site exits through the encrypted tunnel.',
-    };
   }
 
   String _filterLevel(String base, String tif) {

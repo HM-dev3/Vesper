@@ -229,6 +229,12 @@ pub struct EndpointNode {
     pub verified_at: u64,
     #[serde(default)]
     pub config: NodeConfig,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub transport: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub asn_group: String,
+    #[serde(default)]
+    pub tspu_throttled_asn: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -498,6 +504,9 @@ pub(crate) mod tests {
                         reality_short_id: Some("ab12".into()),
                         ..NodeConfig::default()
                     },
+                    transport: String::new(),
+                    asn_group: String::new(),
+                    tspu_throttled_asn: false,
                 }],
             }],
         }
