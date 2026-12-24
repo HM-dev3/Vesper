@@ -2017,8 +2017,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("diag.json");
         std::fs::write(&path, serde_json::to_vec_pretty(&plan.config).unwrap()).unwrap();
-        let sing_box = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../app/tool/vendor/windows-amd64/sing-box.exe");
+        let sing_box = std::env::var("VESPER_SING_BOX_BIN")
+            .map(std::path::PathBuf::from)
+            .ok()
+            .filter(|path| path.is_file())
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../app/tool/vendor/windows-amd64/sing-box.exe")
+            });
         assert!(sing_box.is_file(), "sing-box 1.14.11 binary must be staged");
         let out = Command::new(&sing_box).arg("version").output().unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).contains("1.14.11"));

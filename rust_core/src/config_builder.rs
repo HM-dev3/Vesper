@@ -1613,7 +1613,10 @@ mod tests {
             TransportMode::Tun,
         ))
         .unwrap();
-        assert_eq!(global_tun.json["inbounds"][1]["mtu"], 1400);
+        assert_eq!(
+            global_tun.json["inbounds"][1]["mtu"],
+            if cfg!(windows) { 1400 } else { 1420 }
+        );
     }
 
     #[test]
