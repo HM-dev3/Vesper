@@ -154,7 +154,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   void _syncDesktop() {
-    if (!mounted || !DesktopBridge.isWindows) {
+    if (!mounted || !DesktopBridge.isDesktop) {
       return;
     }
     final tunnel = context.read<TunnelController>();

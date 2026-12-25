@@ -11,6 +11,8 @@ class DesktopBridge {
   static const MethodChannel _channel = MethodChannel('vesper/desktop');
 
   static bool get isWindows => !kIsWeb && Platform.isWindows;
+  static bool get isLinux => !kIsWeb && Platform.isLinux;
+  static bool get isDesktop => isWindows || isLinux;
 
   Future<void> setTheme({required bool dark}) =>
       _invoke('theme.set', <String, Object>{'dark': dark});
@@ -55,14 +57,14 @@ class DesktopBridge {
       _invoke('tray.visible', <String, Object>{'visible': visible});
 
   void bind(Future<dynamic> Function(MethodCall call) handler) {
-    if (!isWindows) {
+    if (!isDesktop) {
       return;
     }
     _channel.setMethodCallHandler(handler);
   }
 
   Future<void> _invoke(String method, Map<String, Object> arguments) async {
-    if (!isWindows) {
+    if (!isDesktop) {
       return;
     }
     try {

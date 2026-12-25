@@ -27,6 +27,12 @@ pub fn init_core(app_data_dir: Option<String>) -> Result<CoreStatus> {
     integrity::initialize();
     #[cfg(all(target_os = "windows", feature = "ffi"))]
     crate::windows_wlan::restore_after_crash();
+    #[cfg(target_os = "linux")]
+    {
+        if let Err(error) = crate::windows_proxy::clear_dead_vesper_proxy() {
+            eprintln!("vesper: linux proxy cleanup failed during init: {error:#}");
+        }
+    }
     Ok(status)
 }
 

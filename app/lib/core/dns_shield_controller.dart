@@ -10,6 +10,7 @@ import 'android_vpn_bridge.dart';
 import 'errors.dart';
 
 bool get _isWindowsPlatform => !kIsWeb && Platform.isWindows;
+bool get _isAndroidPlatform => !kIsWeb && Platform.isAndroid;
 
 class DnsQueryEntry {
   const DnsQueryEntry({
@@ -567,7 +568,7 @@ class DnsShieldController extends ChangeNotifier {
     } catch (error) {
       debugPrint('DNS Shield initialization failed: ${describeError(error)}');
     }
-    if (!_isWindowsPlatform) {
+    if (_isAndroidPlatform) {
       await _attachEvents();
     }
     await refreshStatus();
@@ -575,7 +576,7 @@ class DnsShieldController extends ChangeNotifier {
   }
 
   Future<void> _attachEvents() {
-    if (_isWindowsPlatform) {
+    if (!_isAndroidPlatform) {
       return Future<void>.value();
     }
     _subscription ??= _bridge.dnsEvents.listen(
@@ -597,7 +598,7 @@ class DnsShieldController extends ChangeNotifier {
     _subscription = null;
     await subscription?.cancel();
     _serviceSubscribed = false;
-    if (!_isWindowsPlatform) {
+    if (_isAndroidPlatform) {
       await _bridge.setTelemetry(false).catchError((_) {});
     }
   }
@@ -643,7 +644,7 @@ class DnsShieldController extends ChangeNotifier {
     try {
       if (_isWindowsPlatform) {
         _applyWindowsStatus(await rust.windowsDnsStatus());
-      } else {
+      } else if (_isAndroidPlatform) {
         _applyState(await _bridge.getState());
       }
     } catch (error) {
@@ -667,6 +668,13 @@ class DnsShieldController extends ChangeNotifier {
   Future<void> connect() async {
     if (_isWindowsPlatform) {
       await _connectWindows();
+      return;
+    }
+    if (!_isAndroidPlatform) {
+      _phase = 'disconnected';
+      _errorCode = 'unsupported_platform';
+      _message = 'The loopback DNS Shield is not available on Linux. Use VPN mode with encrypted DNS in sing-box instead.';
+      notifyListeners();
       return;
     }
     if (isBusy && !_vpnEngineActive) {

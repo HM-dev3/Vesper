@@ -69,7 +69,7 @@ class _VesperAppState extends State<VesperApp> {
   }
 
   void _syncTrayLockState() {
-    if (!DesktopBridge.isWindows) {
+    if (!DesktopBridge.isDesktop) {
       return;
     }
     final phase = widget.updateGate.phase;
@@ -101,7 +101,7 @@ class _VesperAppState extends State<VesperApp> {
   }
 
   void _syncNativeTheme() {
-    if (!DesktopBridge.isWindows) {
+    if (!DesktopBridge.isDesktop) {
       return;
     }
     unawaited(
@@ -274,8 +274,8 @@ class StartupFailureApp extends StatelessWidget {
                       VText(
                         'On desktop the native library must sit beside the app bundle. '
                         'Build with the provided native build hook (flutter build windows / '
-                        'macOS Runner script) and relaunch. On Android the .so is packaged '
-                        'per ABI by the Gradle Rust task.',
+                        'flutter build linux / macOS Runner script) and relaunch. On Android '
+                        'the .so is packaged per ABI by the Gradle Rust task.',
                         style: AppTypography.ui(
                           12,
                           FontWeight.w400,

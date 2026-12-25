@@ -189,10 +189,10 @@ pub fn build(spec: &BuildSpec) -> Result<BuiltConfig, ConfigError> {
     let protocol_tag: String;
     let route_tag: String;
 
-    let desktop_win_tun = cfg!(windows)
+    let desktop_tun = cfg!(any(windows, target_os = "linux"))
         && spec.profile == InboundProfile::Desktop
         && spec.transport == TransportMode::Tun;
-    let warp_detour = desktop_win_tun.then(|| "direct".to_string());
+    let warp_detour = desktop_tun.then(|| "direct".to_string());
 
     match spec.mode {
         TunnelMode::Warp => {
@@ -208,7 +208,7 @@ pub fn build(spec: &BuildSpec) -> Result<BuiltConfig, ConfigError> {
             let node = spec.node.as_ref().ok_or_else(|| {
                 ConfigError::Invalid("Global Location requires a verified node".into())
             })?;
-            let global_detour = (desktop_win_tun && node.protocol == ProtocolKind::Wireguard)
+            let global_detour = (desktop_tun && node.protocol == ProtocolKind::Wireguard)
                 .then(|| "direct".to_string());
             let mut compiled = compile_node(
                 node,
@@ -434,7 +434,7 @@ fn inbounds_for(spec: &BuildSpec) -> Vec<Value> {
         if android {
             tun["stack"] = json!("system");
         }
-        if cfg!(windows) && !android {
+        if cfg!(any(windows, target_os = "linux")) && !android {
             tun["stack"] = json!(spec.tun_stack.as_deref().unwrap_or("system"));
             tun["interface_name"] = json!("Vesper");
         }
@@ -1591,7 +1591,7 @@ mod tests {
         assert_eq!(built.json["route"]["rules"][0]["action"], "sniff");
         assert_eq!(built.json["route"]["rules"][1]["action"], "hijack-dns");
         assert_eq!(built.json["inbounds"][1]["mtu"], 1280);
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "linux")) {
             assert_eq!(built.json["inbounds"][1]["stack"], "system");
         }
 

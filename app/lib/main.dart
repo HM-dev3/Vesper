@@ -119,6 +119,16 @@ ExternalLibrary? _externalLibrary() {
     }
     return ExternalLibrary.open(libraryPath);
   }
+  if (Platform.isLinux) {
+    final libraryPath = '${executable.parent.path}${separator}libvpn_core.so';
+    if (!File(libraryPath).existsSync()) {
+      throw StateError(
+        'libvpn_core.so was not found next to ${executable.path}. '
+        'The Linux CMake hook stages it for Debug, Profile and Release builds.',
+      );
+    }
+    return ExternalLibrary.open(libraryPath);
+  }
   return null;
 }
 

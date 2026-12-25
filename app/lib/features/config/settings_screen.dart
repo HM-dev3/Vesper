@@ -307,31 +307,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            if (!kIsWeb && Platform.isWindows)
+            if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.linux))
               MonoSection(
-                title: 'Windows',
+                title: defaultTargetPlatform == TargetPlatform.windows ? 'Windows' : 'Desktop',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    MonoSwitchRow(
-                      title: 'Launch Vesper on Windows startup',
-                      subtitle: 'Starts Vesper when this user signs in',
-                      value: windows.status?.launchAtStartup ?? false,
-                      onChanged: windows.busy
-                          ? null
-                          : (value) => windows.setLaunchAtStartup(value),
-                    ),
-                    MonoSwitchRow(
-                      title: 'Minimize to System Tray on close',
-                      subtitle: 'Closing the window keeps the tunnel running',
-                      value: preferences.value.minimizeToTray,
-                      onChanged: (value) async {
-                        await preferences.setMinimizeToTray(value);
-                        await DesktopBridge.instance.setCloseBehavior(
-                          minimizeToTray: value,
-                        );
-                      },
-                    ),
+                    if (defaultTargetPlatform == TargetPlatform.windows)
+                      MonoSwitchRow(
+                        title: 'Launch Vesper on Windows startup',
+                        subtitle: 'Starts Vesper when this user signs in',
+                        value: windows.status?.launchAtStartup ?? false,
+                        onChanged: windows.busy
+                            ? null
+                            : (value) => windows.setLaunchAtStartup(value),
+                      ),
+                    if (defaultTargetPlatform == TargetPlatform.windows)
+                      MonoSwitchRow(
+                        title: 'Minimize to System Tray on close',
+                        subtitle: 'Closing the window keeps the tunnel running',
+                        value: preferences.value.minimizeToTray,
+                        onChanged: (value) async {
+                          await preferences.setMinimizeToTray(value);
+                          await DesktopBridge.instance.setCloseBehavior(
+                            minimizeToTray: value,
+                          );
+                        },
+                      ),
                     const SizedBox(height: 12),
                     VText(
                       'TRANSPORT',
@@ -354,9 +356,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const SizedBox(height: 8),
                     VText(
-                      windows.elevated
-                          ? 'Administrator session detected. TUN routes every app through the Wintun adapter.'
-                          : 'TUN needs Administrator elevation. Vesper prompts for elevation when you connect with TUN.',
+                      defaultTargetPlatform == TargetPlatform.windows
+                          ? (windows.elevated
+                              ? 'Administrator session detected. TUN routes every app through the Wintun adapter.'
+                              : 'TUN needs Administrator elevation. Vesper prompts for elevation when you connect with TUN.')
+                          : (windows.elevated
+                              ? 'Root session detected. TUN routes system traffic through sing-box.'
+                              : 'TUN needs root on Linux. Run Vesper with pkexec / as root for TUN, or use System Proxy (GNOME/gsettings desktops; no root required).'),
                       style: AppTypography.ui(
                         10.5,
                         FontWeight.w400,
@@ -364,7 +370,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         height: 1.5,
                       ),
                     ),
-                    if (!windows.elevated) ...[
+                    if (defaultTargetPlatform == TargetPlatform.windows && !windows.elevated) ...[
                       const SizedBox(height: 8),
                       GlassButton(
                         label: 'Enable Full System TUN (Admin)',
@@ -373,8 +379,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         expand: true,
                       ),
                     ],
-                    if (windows.status?.killSwitchActive == true ||
-                        tunnel.isConnected) ...[
+                    if (defaultTargetPlatform == TargetPlatform.windows &&
+                        (windows.status?.killSwitchActive == true ||
+                            tunnel.isConnected)) ...[
                       const SizedBox(height: 10),
                       _Notice(
                         text: preferences.value.killSwitch
@@ -383,8 +390,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         error: false,
                       ),
                     ],
-                    if (windows.status?.enginePresent == false ||
-                        windows.status?.wintunPresent == false) ...[
+                    if (Platform.isWindows &&
+                        (windows.status?.enginePresent == false ||
+                            windows.status?.wintunPresent == false)) ...[
                       const SizedBox(height: 10),
                       const _Notice(
                         text:

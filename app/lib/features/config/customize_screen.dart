@@ -627,6 +627,7 @@ class _AppPickerSheetState extends State<_AppPickerSheet> {
   String _query = '';
 
   bool get _isWindows => !kIsWeb && Platform.isWindows;
+  bool get _isAndroid => !kIsWeb && Platform.isAndroid;
 
   @override
   void initState() {
@@ -651,7 +652,7 @@ class _AppPickerSheetState extends State<_AppPickerSheet> {
               (entry) => _PickerApp(label: entry.name, identifier: entry.path),
             )
             .toList(growable: false);
-      } else {
+      } else if (_isAndroid) {
         final entries = await _bridge.listInstalledApps();
         apps = entries
             .map(
@@ -659,6 +660,9 @@ class _AppPickerSheetState extends State<_AppPickerSheet> {
                   _PickerApp(label: entry.label, identifier: entry.packageName),
             )
             .toList(growable: false);
+      } else {
+        // Linux: no process/package picker API yet; manual entry only.
+        apps = const <_PickerApp>[];
       }
       if (mounted) {
         setState(() {

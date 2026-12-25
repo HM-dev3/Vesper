@@ -115,7 +115,7 @@ pub fn engine_support() -> crate::models::EngineSupport {
             sha256: String::new(),
             hash_verified: false,
             masque_capable: false,
-            tun_supported: cfg!(windows),
+            tun_supported: cfg!(any(windows, target_os = "linux")),
             elevated: is_elevated(),
             message: Some(format!("{error:#}")),
         },
@@ -208,15 +208,19 @@ async fn connect_inner(
     };
 
     if transport == TransportMode::Tun && !is_elevated() {
-        return failure_status(
-            "elevation_required",
-            "TUN mode needs Administrator elevation. Switch to Proxy · No Admin or relaunch elevated.",
-        );
+        let message = if cfg!(windows) {
+            "TUN mode needs Administrator elevation. Switch to Proxy · No Admin or relaunch elevated."
+        } else if cfg!(target_os = "linux") {
+            "TUN mode needs root on Linux. Run Vesper with elevated privileges (pkexec) or switch to Proxy."
+        } else {
+            "TUN mode needs elevated privileges on this platform."
+        };
+        return failure_status("elevation_required", message);
     }
-    if transport == TransportMode::Proxy && cfg!(not(windows)) {
+    if transport == TransportMode::Proxy && cfg!(not(any(windows, target_os = "linux"))) {
         return failure_status(
             "unsupported_transport",
-            "System proxy mode is implemented on Windows; use a native TUN backend on this platform.",
+            "System proxy mode is not implemented on this platform; use a native TUN backend.",
         );
     }
 
@@ -1531,7 +1535,23 @@ async fn activate_desktop_routing(
     session: &mut Session,
     kill_switch_requested: bool,
 ) -> Result<(), TunnelFailure> {
+    let _ = kill_switch_requested;
     if session.transport == TransportMode::Proxy {
+        #[cfg(target_os = "linux")]
+        {
+            if std::process::Command::new("gsettings")
+                .arg("--version")
+                .output()
+                .is_err()
+            {
+                let _ = stop_child(&mut session.child).await;
+                let _ = std::fs::remove_file(&session.log_path);
+                return Err(TunnelFailure::fatal(
+                    "proxy_unavailable",
+                    "System proxy mode on Linux requires gsettings (GNOME/GTK desktop). Use TUN instead.",
+                ));
+            }
+        }
         let snapshot = match crate::windows_proxy::capture_system_proxy() {
             Ok(snapshot) => snapshot,
             Err(error) => {
