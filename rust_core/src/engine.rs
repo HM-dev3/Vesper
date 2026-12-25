@@ -17,10 +17,18 @@ pub const PINNED_ENGINE_SHA256: &str = "";
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 pub const PINNED_ENGINE_SHA256: &str = "";
 
+// Binaries are hashed, not release archives. Verified against
+// sing-box-1.14.10-linux-amd64.tar.gz (archive sha256
+// 735c69efe07748af75f29ab5cb6c75b233980cc8591cb8439b037e2d1d1d00ef).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub const PINNED_ENGINE_SHA256: &str =
+    "ad30edb02d7341fdadc7ec9d84e4a31206a001c6a6f99347bac3c3d1a18de39a";
+
 #[cfg(not(any(
     all(target_os = "windows", target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64"),
-    all(target_os = "macos", target_arch = "x86_64")
+    all(target_os = "macos", target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
 )))]
 pub const PINNED_ENGINE_SHA256: &str = "";
 
@@ -71,7 +79,7 @@ pub fn engine_binary_path() -> Result<PathBuf> {
         }
     }
     bail!(
-        "sing-box {PINNED_ENGINE_VERSION} is not bundled beside the app. Run app/tool/fetch_singbox_binaries.ps1 (Windows) or .sh before building."
+        "sing-box {PINNED_ENGINE_VERSION} is not bundled beside the app. Run app/tool/fetch_singbox_binaries.ps1 (Windows), fetch_singbox_binaries.sh (macOS) or fetch_singbox_binaries_linux.sh (Linux) before building."
     )
 }
 
@@ -118,7 +126,8 @@ pub fn inspect_engine(path: &Path) -> Result<EngineInfo> {
         tun_capable: cfg!(any(
             target_os = "windows",
             target_os = "macos",
-            target_os = "android"
+            target_os = "android",
+            target_os = "linux"
         )),
         elevated: is_elevated(),
         version,
@@ -178,7 +187,12 @@ pub fn is_elevated() -> bool {
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn is_elevated() -> bool {
+    unsafe { libc::geteuid() == 0 }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn is_elevated() -> bool {
     false
 }

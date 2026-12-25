@@ -1,8 +1,8 @@
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 use anyhow::bail;
-#[cfg(windows)]
-use anyhow::Context;
 use anyhow::Result;
+#[cfg(any(windows, target_os = "linux"))]
+use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -55,6 +55,8 @@ pub fn sanitize_snapshot(snapshot: ProxySnapshot) -> ProxySnapshot {
             enable: Some(0),
             server: None,
             bypass: None,
+            #[cfg(target_os = "linux")]
+            linux: snapshot.linux.clone(),
         }
     } else {
         snapshot
@@ -69,6 +71,32 @@ pub struct ProxySnapshot {
     pub server: Option<String>,
     #[serde(default)]
     pub bypass: Option<String>,
+    #[cfg(target_os = "linux")]
+    #[serde(default)]
+    pub linux: Option<LinuxProxySnapshot>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LinuxProxySnapshot {
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub http_host: Option<String>,
+    #[serde(default)]
+    pub http_port: Option<u32>,
+    #[serde(default)]
+    pub https_host: Option<String>,
+    #[serde(default)]
+    pub https_port: Option<u32>,
+    #[serde(default)]
+    pub socks_host: Option<String>,
+    #[serde(default)]
+    pub socks_port: Option<u32>,
+    #[serde(default)]
+    pub ignore_hosts: Option<Vec<String>>,
+    #[serde(default)]
+    pub same_proxy: Option<bool>,
 }
 
 #[cfg(windows)]
@@ -223,22 +251,282 @@ pub use windows_impl::{
     restore as restore_system_proxy,
 };
 
-#[cfg(not(windows))]
-pub fn apply_system_proxy(_port: u16) -> Result<ProxySnapshot> {
-    bail!("system proxy mode is implemented on Windows; use a TUN backend on this platform")
+#[cfg(target_os = "linux")]
+mod linux_impl {
+    use super::*;
+
+    fn gsettings(args: &[&str]) -> Result<String> {
+        let output = std::process::Command::new("gsettings")
+            .args(args)
+            .output()
+            .with_context(|| format!("running gsettings {}", args.join(" ")))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            bail!("gsettings {} failed: {}", args.join(" "), stderr);
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
+    fn get(schema: &str, key: &str) -> Result<String> {
+        gsettings(&["get", schema, key])
+    }
+
+    fn set(schema: &str, key: &str, value: &str) -> Result<()> {
+        let _ = gsettings(&["set", schema, key, value])?;
+        Ok(())
+    }
+
+    fn parse_u32(raw: &str) -> Option<u32> {
+        raw.trim().parse().ok()
+    }
+
+    fn parse_string(raw: &str) -> Option<String> {
+        let trimmed = raw.trim();
+        if trimmed == "''" || trimmed.is_empty() {
+            return None;
+        }
+        if let Some(value) = trimmed
+            .strip_prefix('\'')
+            .and_then(|v| v.strip_suffix('\''))
+        {
+            return Some(value.to_string());
+        }
+        if let Some(value) = trimmed.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+            return Some(value.to_string());
+        }
+        Some(trimmed.to_string())
+    }
+
+    fn parse_bool(raw: &str) -> Option<bool> {
+        match raw.trim() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        }
+    }
+
+    pub(super) fn parse_strv(raw: &str) -> Vec<String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed == "[]" || trimmed.starts_with("@as") {
+            return Vec::new();
+        }
+        let inner = trimmed
+            .strip_prefix('[')
+            .and_then(|v| v.strip_suffix(']'))
+            .unwrap_or(trimmed);
+        if inner.trim().is_empty() {
+            return Vec::new();
+        }
+        inner
+            .split(',')
+            .filter_map(|part| parse_string(part.trim()))
+            .filter(|s| !s.is_empty())
+            .collect()
+    }
+
+    fn format_strv(values: &[String]) -> String {
+        let quoted = values
+            .iter()
+            .map(|v| format!("'{}'", v.replace('\'', "")))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("[{}]", quoted)
+    }
+
+    pub fn capture() -> Result<ProxySnapshot> {
+        let mode = parse_string(&get("org.gnome.system.proxy", "mode")?);
+        let ignore_hosts = parse_strv(&get("org.gnome.system.proxy", "ignore-hosts")?);
+        let http_host = parse_string(&get("org.gnome.system.proxy.http", "host")?);
+        let http_port = parse_u32(&get("org.gnome.system.proxy.http", "port")?);
+        let https_host = parse_string(&get("org.gnome.system.proxy.https", "host")?);
+        let https_port = parse_u32(&get("org.gnome.system.proxy.https", "port")?);
+        let socks_host = parse_string(&get("org.gnome.system.proxy.socks", "host")?);
+        let socks_port = parse_u32(&get("org.gnome.system.proxy.socks", "port")?);
+        let same_proxy = parse_bool(&get("org.gnome.system.proxy", "use-same-proxy")?);
+        let linux = LinuxProxySnapshot {
+            mode: mode.clone(),
+            http_host: http_host.clone(),
+            http_port,
+            https_host: https_host.clone(),
+            https_port,
+            socks_host: socks_host.clone(),
+            socks_port,
+            ignore_hosts: Some(ignore_hosts.clone()),
+            same_proxy,
+        };
+        let enable = Some(if mode.as_deref() == Some("manual") {
+            1
+        } else {
+            0
+        });
+        let server = if mode.as_deref() == Some("manual") {
+            if http_host.as_deref() == Some("127.0.0.1")
+                && https_host.as_deref() == Some("127.0.0.1")
+                && socks_host.as_deref() == Some("127.0.0.1")
+                && http_port.is_some()
+                && http_port == https_port
+                && http_port == socks_port
+            {
+                Some(format!(
+                    "http=127.0.0.1:{0};https=127.0.0.1:{0};socks=127.0.0.1:{0}",
+                    http_port.unwrap()
+                ))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let bypass = if ignore_hosts.is_empty() {
+            None
+        } else {
+            Some(ignore_hosts.join(";"))
+        };
+        Ok(sanitize_snapshot(ProxySnapshot {
+            enable,
+            server,
+            bypass,
+            linux: Some(linux),
+        }))
+    }
+
+    pub fn apply(port: u16) -> Result<ProxySnapshot> {
+        let snapshot = capture()?;
+        let backup = snapshot.clone();
+        let mut ignore_hosts = snapshot
+            .linux
+            .as_ref()
+            .and_then(|l| l.ignore_hosts.clone())
+            .unwrap_or_default();
+        for host in ["localhost", "127.0.0.0/8", "::1"] {
+            if !ignore_hosts.iter().any(|v| v == host) {
+                ignore_hosts.push(host.to_string());
+            }
+        }
+        set("org.gnome.system.proxy.http", "host", "'127.0.0.1'")?;
+        set("org.gnome.system.proxy.http", "port", &port.to_string())?;
+        set("org.gnome.system.proxy.https", "host", "'127.0.0.1'")?;
+        set("org.gnome.system.proxy.https", "port", &port.to_string())?;
+        set("org.gnome.system.proxy.socks", "host", "'127.0.0.1'")?;
+        set("org.gnome.system.proxy.socks", "port", &port.to_string())?;
+        set(
+            "org.gnome.system.proxy",
+            "ignore-hosts",
+            &format_strv(&ignore_hosts),
+        )?;
+        set("org.gnome.system.proxy", "mode", "'manual'")?;
+        Ok(backup)
+    }
+
+    pub fn restore(snapshot: &ProxySnapshot) -> Result<()> {
+        let Some(linux) = snapshot.linux.as_ref() else {
+            // Best-effort fallback: disable manual proxy.
+            let _ = set("org.gnome.system.proxy", "mode", "'none'");
+            return Ok(());
+        };
+        if let Some(host) = linux.http_host.as_ref() {
+            set(
+                "org.gnome.system.proxy.http",
+                "host",
+                &format!("'{}'", host.replace('\'', "")),
+            )?;
+        }
+        if let Some(port) = linux.http_port {
+            set("org.gnome.system.proxy.http", "port", &port.to_string())?;
+        }
+        if let Some(host) = linux.https_host.as_ref() {
+            set(
+                "org.gnome.system.proxy.https",
+                "host",
+                &format!("'{}'", host.replace('\'', "")),
+            )?;
+        }
+        if let Some(port) = linux.https_port {
+            set("org.gnome.system.proxy.https", "port", &port.to_string())?;
+        }
+        if let Some(host) = linux.socks_host.as_ref() {
+            set(
+                "org.gnome.system.proxy.socks",
+                "host",
+                &format!("'{}'", host.replace('\'', "")),
+            )?;
+        }
+        if let Some(port) = linux.socks_port {
+            set("org.gnome.system.proxy.socks", "port", &port.to_string())?;
+        }
+        if let Some(ignore) = linux.ignore_hosts.as_ref() {
+            set(
+                "org.gnome.system.proxy",
+                "ignore-hosts",
+                &format_strv(ignore),
+            )?;
+        }
+        if let Some(same) = linux.same_proxy {
+            set(
+                "org.gnome.system.proxy",
+                "use-same-proxy",
+                if same { "true" } else { "false" },
+            )?;
+        }
+        let mode = linux.mode.as_deref().unwrap_or("none");
+        set(
+            "org.gnome.system.proxy",
+            "mode",
+            &format!("'{}'", mode.replace('\'', "")),
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_dead_vesper_proxy() -> Result<bool> {
+        let snapshot = capture()?;
+        let is_dead = snapshot.linux.as_ref().and_then(|l| l.mode.as_deref()) == Some("manual")
+            && snapshot
+                .server
+                .as_deref()
+                .is_some_and(is_vesper_loopback_proxy);
+        if !is_dead {
+            return Ok(false);
+        }
+        let mut cleaned = snapshot.clone();
+        cleaned.enable = Some(0);
+        cleaned.server = None;
+        if let Some(linux) = cleaned.linux.as_mut() {
+            linux.mode = Some("none".into());
+        }
+        restore(&cleaned)?;
+        Ok(true)
+    }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use linux_impl::{
+    apply as apply_system_proxy, capture as capture_system_proxy, clear_dead_vesper_proxy,
+    restore as restore_system_proxy,
+};
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_impl_test {
+    pub fn parse_strv(raw: &str) -> Vec<String> {
+        super::linux_impl::parse_strv(raw)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn apply_system_proxy(_port: u16) -> Result<ProxySnapshot> {
+    bail!("system proxy mode is not implemented on this platform; use a TUN backend")
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn capture_system_proxy() -> Result<ProxySnapshot> {
     Ok(ProxySnapshot::default())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn restore_system_proxy(_snapshot: &ProxySnapshot) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 #[allow(dead_code)]
 pub fn clear_dead_vesper_proxy() -> Result<bool> {
     Ok(false)
@@ -254,6 +542,8 @@ mod tests {
             enable: Some(1),
             server: Some("http=127.0.0.1:7890".into()),
             bypass: Some("<local>".into()),
+            #[cfg(target_os = "linux")]
+            linux: None,
         };
         let encoded = serde_json::to_string(&snapshot).unwrap();
         let decoded: ProxySnapshot = serde_json::from_str(&encoded).unwrap();
@@ -280,12 +570,26 @@ mod tests {
         ));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_parse_strv_handles_gvariant_forms() {
+        use super::linux_impl_test::parse_strv;
+        assert!(parse_strv("@as []").is_empty());
+        assert!(parse_strv("[]").is_empty());
+        assert_eq!(
+            parse_strv("['localhost', '127.0.0.0/8']"),
+            vec!["localhost".to_string(), "127.0.0.0/8".to_string()]
+        );
+    }
+
     #[test]
     fn sanitize_snapshot_clears_vesper_loopback_and_preserves_other_proxies() {
         let poisoned = ProxySnapshot {
             enable: Some(1),
             server: Some("http=127.0.0.1:17890;https=127.0.0.1:17890;socks=127.0.0.1:17890".into()),
             bypass: Some("<local>".into()),
+            #[cfg(target_os = "linux")]
+            linux: None,
         };
         assert_eq!(
             sanitize_snapshot(poisoned),
@@ -293,6 +597,8 @@ mod tests {
                 enable: Some(0),
                 server: None,
                 bypass: None,
+                #[cfg(target_os = "linux")]
+                linux: None,
             }
         );
 
@@ -300,6 +606,8 @@ mod tests {
             enable: Some(1),
             server: Some("http=127.0.0.1:7890".into()),
             bypass: Some("<local>;10.*".into()),
+            #[cfg(target_os = "linux")]
+            linux: None,
         };
         assert_eq!(sanitize_snapshot(third_party.clone()), third_party);
     }

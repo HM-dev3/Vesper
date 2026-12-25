@@ -12,7 +12,7 @@ class WindowsController extends ChangeNotifier {
   String? _message;
   bool _busy = false;
 
-  bool get supported => !kIsWeb && Platform.isWindows;
+  bool get supported => !kIsWeb && (Platform.isWindows || Platform.isLinux);
   WindowsPlatformStatus? get status => _status;
   KillSwitchStatus? get killSwitch => _killSwitch;
   String? get message => _message;
