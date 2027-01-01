@@ -311,7 +311,9 @@ void main() {
     );
   }
 
-  testWidgets('strict monochrome palette in both themes', (tester) async {
+  testWidgets('strict monochrome liquid-glass palette in both themes', (
+    tester,
+  ) async {
     for (final light in [false, true]) {
       AppColors.setLight(light);
       for (final color in AppColors.corePalette) {
@@ -323,6 +325,14 @@ void main() {
           isTrue,
           reason: 'palette color $color is not monochrome',
         );
+      }
+      if (!light) {
+        expect(AppColors.canvas, const Color(0xFF030305));
+        expect(AppColors.ink, const Color(0xFFFFFFFF));
+        expect((AppColors.textSecondary.a * 255).round(), 0x9E);
+        expect(AppColors.accent, const Color(0xFFFFFFFF));
+      } else {
+        expect(AppColors.accent, const Color(0xFF000000));
       }
     }
   });
@@ -367,6 +377,21 @@ void main() {
         );
       }
     }
+  });
+
+  test('android APK variants share one scaled versionCode', () {
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    expect(
+      gradle.contains('versionCode = flutter.versionCode * 10000'),
+      isTrue,
+      reason: 'versionCode must scale past legacy per-ABI split codes',
+    );
+    final props = File('android/gradle.properties').readAsStringSync();
+    expect(
+      props.contains('force-version-code-ignoring-abi=true'),
+      isTrue,
+      reason: 'universal and split APKs must share the same versionCode',
+    );
   });
 
   test('country flags cover the catalog without purple hues', () {

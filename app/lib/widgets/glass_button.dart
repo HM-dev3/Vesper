@@ -4,6 +4,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 import '../l10n/v_text.dart';
 import '../l10n/app_locale.dart';
+import 'glass_panel.dart';
 
 enum GlassButtonVariant { primary, quiet, danger }
 
@@ -28,73 +29,111 @@ class GlassButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !busy;
-    final Color background;
-    final Color foreground;
-    final Color borderColor;
-    switch (variant) {
-      case GlassButtonVariant.primary:
-        background = AppColors.activeFill;
-        foreground = AppColors.onActive;
-        borderColor = AppColors.active.withValues(alpha: 0.7);
-      case GlassButtonVariant.danger:
-        background = AppColors.alert.withValues(alpha: 0.16);
-        foreground = AppColors.onActive;
-        borderColor = AppColors.alert.withValues(alpha: 0.45);
-      case GlassButtonVariant.quiet:
-        background = AppColors.glassTint.withValues(alpha: 0.72);
-        foreground = AppColors.ink;
-        borderColor = AppColors.hairline;
-    }
+    final primary = variant == GlassButtonVariant.primary;
+    final danger = variant == GlassButtonVariant.danger;
+    final foreground = AppColors.ink;
+    final pill = BorderRadius.circular(999);
+    final gradient = primary
+        ? liquidGlassSolidGradient()
+        : danger
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              AppColors.ink.withValues(alpha: 0.30),
+              AppColors.ink.withValues(alpha: 0.20),
+            ],
+          )
+        : liquidGlassGradient(strong: true);
+    final borderColor = primary
+        ? Colors.white.withValues(alpha: 0.42)
+        : danger
+        ? AppColors.ink.withValues(alpha: 0.45)
+        : AppColors.glassBorder;
+    final textColor = primary ? AppColors.onActive : foreground;
 
-    return Opacity(
-      opacity: enabled ? 1 : 0.45,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: enabled ? onPressed : null,
-          borderRadius: BorderRadius.circular(10),
-          splashColor: AppColors.activeFill.withValues(alpha: 0.22),
-          highlightColor: AppColors.activeFill.withValues(alpha: 0.10),
-          child: Ink(
-            decoration: BoxDecoration(
-              color: background,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: borderColor),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-              child: Row(
-                mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (busy)
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 1.6),
-                    )
-                  else if (icon != null)
-                    Icon(icon, size: 16, color: foreground),
-                  if (icon != null || busy) const SizedBox(width: 8),
-                  Flexible(
-                    child: VText(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.ui(
-                        12.5,
-                        FontWeight.w600,
-                        color: foreground,
-                      ),
-                    ),
-                  ),
-                ],
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: 52,
+        minWidth: expand ? double.infinity : 0,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (busy)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.6,
+                  color: textColor,
+                ),
+              )
+            else if (icon != null)
+              Icon(icon, size: 17, color: textColor),
+            if (icon != null || busy) const SizedBox(width: 8),
+            Flexible(
+              child: VText(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.ui(
+                  13.5,
+                  FontWeight.w700,
+                  color: textColor,
+                  letterSpacing: 0.1,
+                ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+
+    Widget button = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: enabled ? onPressed : null,
+        borderRadius: pill,
+        splashColor: AppColors.accent.withValues(alpha: 0.24),
+        highlightColor: AppColors.accent.withValues(alpha: 0.10),
+        child: CustomPaint(
+          foregroundPainter: LiquidGlassRimPainter(
+            radius: 999,
+            accent: primary || danger,
+          ),
+          child: Ink(
+            decoration: BoxDecoration(
+              gradient: gradient,
+              borderRadius: pill,
+              border: Border.all(color: borderColor),
+            ),
+            child: content,
           ),
         ),
       ),
     );
+
+    if (primary || danger) {
+      button = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: pill,
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.glow.withValues(alpha: primary ? 0.32 : 0.18),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: button,
+      );
+    }
+
+    return Opacity(opacity: enabled ? 1 : 0.45, child: button);
   }
 }
 
@@ -105,7 +144,7 @@ class GlassIconButton extends StatelessWidget {
     required this.onPressed,
     required this.tooltip,
     this.busy = false,
-    this.size = 38,
+    this.size = 44,
   });
 
   final IconData icon;
@@ -116,40 +155,42 @@ class GlassIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final circle = BorderRadius.circular(999);
     return Tooltip(
       message: AppLocale.tr(tooltip),
       child: Material(
         color: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: AppColors.hairline),
-        ),
         child: InkWell(
           onTap: onPressed,
-          borderRadius: BorderRadius.circular(10),
-          splashColor: AppColors.activeFill.withValues(alpha: 0.22),
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: AppColors.glassTint.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: busy
-                ? const Center(
-                    child: SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 1.6),
+          borderRadius: circle,
+          splashColor: AppColors.accent.withValues(alpha: 0.22),
+          highlightColor: AppColors.accent.withValues(alpha: 0.10),
+          child: CustomPaint(
+            foregroundPainter: const LiquidGlassRimPainter(radius: 999),
+            child: Ink(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                gradient: liquidGlassGradient(strong: true),
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.glassBorder),
+              ),
+              child: busy
+                  ? const Center(
+                      child: SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 1.6),
+                      ),
+                    )
+                  : Icon(
+                      icon,
+                      size: 18,
+                      color: onPressed == null
+                          ? AppColors.textMuted
+                          : AppColors.ink,
                     ),
-                  )
-                : Icon(
-                    icon,
-                    size: 17,
-                    color: onPressed == null
-                        ? AppColors.textMuted
-                        : AppColors.ink,
-                  ),
+            ),
           ),
         ),
       ),

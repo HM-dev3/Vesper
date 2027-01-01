@@ -468,16 +468,30 @@ class _VaultServerCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: AppColors.activeFill.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(9),
+                  shape: BoxShape.circle,
+                  gradient: liquidGlassGradient(accent: selected),
                   border: Border.all(
-                    color: AppColors.active.withValues(alpha: 0.5),
+                    color: selected
+                        ? AppColors.accentBright.withValues(alpha: 0.6)
+                        : AppColors.glassBorder,
                   ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.accent.withValues(
+                        alpha: selected ? 0.30 : 0.0,
+                      ),
+                      blurRadius: 14,
+                    ),
+                  ],
                 ),
-                child: const Icon(Icons.vpn_lock_rounded, size: 18),
+                child: Icon(
+                  Icons.vpn_lock_rounded,
+                  size: 18,
+                  color: selected ? AppColors.onActive : AppColors.ink,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(

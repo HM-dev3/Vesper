@@ -6,12 +6,12 @@ import 'app_typography.dart';
 ThemeData buildAppTheme() {
   final scheme = ColorScheme(
     brightness: AppColors.isLight ? Brightness.light : Brightness.dark,
-    primary: AppColors.activeFill,
+    primary: AppColors.accent,
     onPrimary: AppColors.onActive,
     secondary: AppColors.ink,
     onSecondary: AppColors.canvas,
     tertiary: AppColors.caution,
-    onTertiary: AppColors.canvas,
+    onTertiary: AppColors.onActive,
     error: AppColors.alert,
     onError: AppColors.onActive,
     surface: AppColors.canvas,
@@ -42,62 +42,94 @@ ThemeData buildAppTheme() {
       thumbColor: WidgetStateProperty.resolveWith((states) {
         return states.contains(WidgetState.selected)
             ? AppColors.onActive
-            : AppColors.textSecondary;
+            : AppColors.ink;
       }),
       trackColor: WidgetStateProperty.resolveWith((states) {
         return states.contains(WidgetState.selected)
-            ? AppColors.activeFill
-            : AppColors.subtle;
+            ? AppColors.accent
+            : AppColors.trackBg;
       }),
       trackOutlineColor: WidgetStateProperty.resolveWith((states) {
         return states.contains(WidgetState.selected)
-            ? AppColors.active
-            : AppColors.hairline;
+            ? AppColors.accentBright.withValues(alpha: 0.65)
+            : AppColors.glassBorder;
       }),
       overlayColor: WidgetStateProperty.all(
-        AppColors.activeFill.withValues(alpha: 0.12),
+        AppColors.accent.withValues(alpha: 0.16),
       ),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: AppColors.ink,
+      color: AppColors.accent,
       linearTrackColor: AppColors.subtle,
       circularTrackColor: AppColors.subtle,
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.surface,
-      contentTextStyle: AppTypography.ui(13, FontWeight.w400),
-      actionTextColor: AppColors.ink,
+      contentTextStyle: AppTypography.ui(13, FontWeight.w500),
+      actionTextColor: AppColors.accentBright,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: AppColors.hairline),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: AppColors.glassBorder),
       ),
     ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.hairline),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.glassBorder),
       ),
       textStyle: AppTypography.ui(12, FontWeight.w400),
     ),
     textSelectionTheme: TextSelectionThemeData(
-      cursorColor: AppColors.ink,
-      selectionColor: AppColors.activeFill.withValues(alpha: 0.30),
-      selectionHandleColor: AppColors.ink,
+      cursorColor: AppColors.accent,
+      selectionColor: AppColors.accent.withValues(alpha: 0.34),
+      selectionHandleColor: AppColors.accent,
     ),
     scrollbarTheme: ScrollbarThemeData(
       thumbColor: WidgetStateProperty.all(
-        AppColors.textMuted.withValues(alpha: 0.55),
+        AppColors.ink.withValues(alpha: 0.28),
       ),
-      radius: const Radius.circular(8),
+      radius: Radius.circular(8),
       thickness: WidgetStateProperty.all(5),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: AppColors.surface,
       surfaceTintColor: Colors.transparent,
-      modalBarrierColor: const Color(0xB3000000),
+      modalBackgroundColor: AppColors.surface,
+      showDragHandle: false,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        side: BorderSide(color: AppColors.glassBorder),
+      ),
+      modalBarrierColor: const Color(0x99000000),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: BorderSide(color: AppColors.glassBorder),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: AppColors.surface,
+      hintStyle: AppTypography.ui(
+        13,
+        FontWeight.w400,
+        color: AppColors.textMuted,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(999),
+        borderSide: BorderSide(color: AppColors.glassBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(999),
+        borderSide: BorderSide(color: AppColors.accent, width: 1.2),
+      ),
     ),
   );
 }

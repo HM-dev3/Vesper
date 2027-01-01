@@ -47,10 +47,7 @@ class SocialMedallion extends StatelessWidget {
                   AppColors.surface,
                 ],
               ),
-              border: Border.all(
-                color: AppColors.activeHairline,
-                width: 0.8,
-              ),
+              border: Border.all(color: AppColors.activeHairline, width: 0.8),
             ),
             child: Stack(
               alignment: Alignment.center,

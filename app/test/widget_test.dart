@@ -42,7 +42,7 @@ void main() {
     expect(shortKey('c4337b851760fd3d'), 'c4337b85…fd3d');
   });
 
-  testWidgets('matte panels render in both themes without blur', (
+  testWidgets('liquid glass panels render in both themes with blur', (
     tester,
   ) async {
     for (final light in [false, true]) {
@@ -58,7 +58,8 @@ void main() {
       );
       expect(find.text('verified'), findsOneWidget);
       final panel = tester.widget<GlassPanel>(find.byType(GlassPanel));
-      expect(panel.blurSigma, 0);
+      expect(panel.blurSigma, greaterThan(0));
+      expect(find.byType(BackdropFilter), findsOneWidget);
     }
     AppColors.setLight(false);
   });

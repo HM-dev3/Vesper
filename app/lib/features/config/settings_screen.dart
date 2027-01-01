@@ -20,6 +20,7 @@ import '../../src/rust/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_typography.dart';
 import '../../widgets/glass_button.dart';
+import '../../widgets/glass_panel.dart';
 import '../../widgets/mono_controls.dart';
 import '../../widgets/socials_sheet.dart';
 import 'diagnostics_screen.dart';
@@ -216,19 +217,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               color: AppColors.textMuted,
                             ),
                             filled: true,
-                            fillColor: AppColors.subtle,
+                            fillColor: AppColors.surface,
                             contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
+                              horizontal: 16,
+                              vertical: 13,
                             ),
                             enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(color: AppColors.hairline),
+                              borderRadius: BorderRadius.circular(999),
+                              borderSide: BorderSide(
+                                color: AppColors.glassBorder,
+                              ),
                             ),
                             focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(999),
                               borderSide: BorderSide(
-                                color: AppColors.activeHairline,
+                                color: AppColors.accent,
+                                width: 1.2,
                               ),
                             ),
                           ),
@@ -387,13 +391,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         windows.status?.wintunPresent == false) ...[
                       const SizedBox(height: 10),
                       const _Notice(
-                        text:
-                            'sing-box.exe or wintun.dll is missing beside vesper.exe. Reinstall Vesper.',
+                        text: 'sing-box.exe or wintun.dll is missing beside vesper.exe. Reinstall Vesper.',
                         error: true,
                       ),
                     ],
-                    if (windows.status?.recovery.errors.isNotEmpty ==
-                        true) ...[
+                    if (windows.status?.recovery.errors.isNotEmpty == true) ...[
                       const SizedBox(height: 10),
                       _Notice(
                         text:
@@ -421,15 +423,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (defaultTargetPlatform == TargetPlatform.android)
               MonoSection(
                 title: 'Always-On',
-              child: MonoTapRow(
-                title: 'Kill switch & Always-On VPN',
-                subtitle: 'Managed by Android system settings',
-                icon: Icons.lock_outline_rounded,
-                onTap: defaultTargetPlatform == TargetPlatform.android
-                    ? _bridge.openSystemVpnSettings
-                    : () {},
+                child: MonoTapRow(
+                  title: 'Kill switch & Always-On VPN',
+                  subtitle: 'Managed by Android system settings',
+                  icon: Icons.lock_outline_rounded,
+                  onTap: defaultTargetPlatform == TargetPlatform.android
+                      ? _bridge.openSystemVpnSettings
+                      : () {},
+                ),
               ),
-            ),
             const SizedBox(height: 26),
             VText(
               '${AppConfig.productName} v${AppConfig.version}',
@@ -547,14 +549,8 @@ class _Notice extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: error ? AppColors.activeHairline : AppColors.hairline,
-        ),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: liquidGlassDecoration(radius: 18, accent: error),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

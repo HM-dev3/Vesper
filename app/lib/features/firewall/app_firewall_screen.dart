@@ -121,7 +121,9 @@ class _AppFirewallScreenState extends State<AppFirewallScreen> {
               (entry) => _FirewallApp(
                 id: entry.packageName,
                 label: entry.label,
-                system: entry.system || _isSystemApp(entry.packageName, entry.label),
+                system:
+                    entry.system ||
+                    _isSystemApp(entry.packageName, entry.label),
               ),
             )
             .toList(growable: false);
@@ -152,7 +154,9 @@ class _AppFirewallScreenState extends State<AppFirewallScreen> {
         if (mounted) {
           setState(() {
             _apps = <_FirewallApp>[
-              ..._apps.where((entry) => entry.id.toLowerCase() != path.toLowerCase()),
+              ..._apps.where(
+                (entry) => entry.id.toLowerCase() != path.toLowerCase(),
+              ),
               _FirewallApp(
                 id: path,
                 label: name,
@@ -171,7 +175,11 @@ class _AppFirewallScreenState extends State<AppFirewallScreen> {
     }
   }
 
-  Future<void> _setWifi(FirewallController firewall, _FirewallApp app, bool allow) async {
+  Future<void> _setWifi(
+    FirewallController firewall,
+    _FirewallApp app,
+    bool allow,
+  ) async {
     if (allow && firewall.allowsMobile(app.id)) {
       await firewall.remove(app.id);
       await _reapplyDnsShield();
@@ -186,7 +194,11 @@ class _AppFirewallScreenState extends State<AppFirewallScreen> {
     await _reapplyDnsShield();
   }
 
-  Future<void> _setMobile(FirewallController firewall, _FirewallApp app, bool allow) async {
+  Future<void> _setMobile(
+    FirewallController firewall,
+    _FirewallApp app,
+    bool allow,
+  ) async {
     if (allow && firewall.allowsWifi(app.id)) {
       await firewall.remove(app.id);
       await _reapplyDnsShield();
@@ -233,19 +245,21 @@ class _AppFirewallScreenState extends State<AppFirewallScreen> {
   Widget build(BuildContext context) {
     final firewall = context.watch<FirewallController>();
     final query = _query.trim().toLowerCase();
-    final filtered = _apps.where((app) {
-      if (query.isNotEmpty &&
-          !app.label.toLowerCase().contains(query) &&
-          !app.id.toLowerCase().contains(query)) {
-        return false;
-      }
-      return switch (_filter) {
-        _FirewallFilter.all => true,
-        _FirewallFilter.blocked =>
-          !firewall.allowsWifi(app.id) || !firewall.allowsMobile(app.id),
-        _FirewallFilter.system => app.system,
-      };
-    }).toList(growable: false);
+    final filtered = _apps
+        .where((app) {
+          if (query.isNotEmpty &&
+              !app.label.toLowerCase().contains(query) &&
+              !app.id.toLowerCase().contains(query)) {
+            return false;
+          }
+          return switch (_filter) {
+            _FirewallFilter.all => true,
+            _FirewallFilter.blocked =>
+              !firewall.allowsWifi(app.id) || !firewall.allowsMobile(app.id),
+            _FirewallFilter.system => app.system,
+          };
+        })
+        .toList(growable: false);
     final restricted = firewall.restrictedCount;
 
     return Scaffold(
@@ -406,17 +420,18 @@ class _AppFirewallScreenState extends State<AppFirewallScreen> {
                                 size: 18,
                               ),
                               filled: true,
-                              fillColor: AppColors.subtle,
+                              fillColor: AppColors.surface,
                               enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(999),
                                 borderSide: BorderSide(
-                                  color: AppColors.hairline,
+                                  color: AppColors.glassBorder,
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(999),
                                 borderSide: BorderSide(
-                                  color: AppColors.activeHairline,
+                                  color: AppColors.accent,
+                                  width: 1.2,
                                 ),
                               ),
                             ),
@@ -474,8 +489,7 @@ class _AppFirewallScreenState extends State<AppFirewallScreen> {
                           allowWifi: firewall.allowsWifi(app.id),
                           allowMobile: firewall.allowsMobile(app.id),
                           onWifi: (value) => _setWifi(firewall, app, value),
-                          onMobile: (value) =>
-                              _setMobile(firewall, app, value),
+                          onMobile: (value) => _setMobile(firewall, app, value),
                         ),
                   ],
                 ),
@@ -576,8 +590,9 @@ class _FirewallAppRow extends StatelessWidget {
             icon: Icons.signal_cellular_alt_rounded,
             blockedIcon: Icons.signal_cellular_off_rounded,
             allowed: allowMobile,
-            semanticLabel:
-                allowMobile ? 'Mobile Data allowed' : 'Mobile Data blocked',
+            semanticLabel: allowMobile
+                ? 'Mobile Data allowed'
+                : 'Mobile Data blocked',
             onChanged: onMobile,
           ),
         ],
@@ -615,16 +630,9 @@ class _TogglePill extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            width: 40,
-            height: 30,
-            decoration: BoxDecoration(
-              color: allowed ? AppColors.activeFill : Colors.transparent,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: allowed ? AppColors.activeFill : AppColors.hairline,
-                width: 1,
-              ),
-            ),
+            width: 42,
+            height: 32,
+            decoration: liquidGlassDecoration(radius: 999, accent: allowed),
             alignment: Alignment.center,
             child: Icon(
               allowed ? icon : blockedIcon,

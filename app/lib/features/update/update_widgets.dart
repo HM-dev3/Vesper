@@ -4,6 +4,7 @@ import '../../core/update/update_strings.dart';
 import '../../l10n/v_text.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_typography.dart';
+import '../../widgets/glass_panel.dart';
 
 class VesperWordmark extends StatelessWidget {
   const VesperWordmark({super.key, this.size = 15});
@@ -41,7 +42,7 @@ class UpdatePrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(height >= 48 ? 15 : 12);
+    final radius = BorderRadius.circular(999);
     final enabled = onTap != null && !busy;
     return Opacity(
       opacity: enabled ? 1 : 0.6,
@@ -50,26 +51,25 @@ class UpdatePrimaryButton extends StatelessWidget {
         child: InkWell(
           onTap: enabled ? onTap : null,
           borderRadius: radius,
-          splashColor: AppColors.onActive.withValues(alpha: 0.12),
-          highlightColor: AppColors.onActive.withValues(alpha: 0.06),
+          splashColor: AppColors.onActive.withValues(alpha: 0.14),
+          highlightColor: AppColors.onActive.withValues(alpha: 0.08),
           child: Ink(
             height: height,
             width: expand ? double.infinity : null,
             decoration: BoxDecoration(
-              color: AppColors.activeFill,
+              gradient: liquidGlassSolidGradient(),
               borderRadius: radius,
+              border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.glow.withValues(alpha: 0.30),
+                  color: AppColors.glow.withValues(alpha: 0.28),
                   blurRadius: 18,
                   spreadRadius: 0.4,
                 ),
               ],
             ),
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: height >= 48 ? 24 : 16,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: height >= 48 ? 24 : 16),
               child: Center(
                 widthFactor: expand ? null : 1,
                 child: busy
@@ -88,8 +88,8 @@ class UpdatePrimaryButton extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.ui(
-                          height >= 48 ? 14.5 : 12,
-                          FontWeight.w600,
+                          height >= 48 ? 14 : 13,
+                          FontWeight.w700,
                           color: AppColors.onActive,
                         ),
                       ),

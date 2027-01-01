@@ -33,20 +33,54 @@ class _PowerOrbState extends State<PowerOrb> {
 
   @override
   Widget build(BuildContext context) {
+    final connecting = widget.state == PowerOrbState.connecting;
     final halo = _active
         ? [
             BoxShadow(
-              color: AppColors.glow.withValues(alpha: 0.12),
+              color: AppColors.accent.withValues(alpha: 0.34),
               blurRadius: 72,
               spreadRadius: 12,
             ),
             BoxShadow(
-              color: AppColors.glow.withValues(alpha: 0.10),
+              color: AppColors.accent.withValues(alpha: 0.24),
               blurRadius: 24,
               spreadRadius: 2,
             ),
           ]
+        : connecting
+        ? [
+            BoxShadow(
+              color: AppColors.accent.withValues(alpha: 0.18),
+              blurRadius: 40,
+              spreadRadius: 4,
+            ),
+          ]
         : const <BoxShadow>[];
+    final surfaceGradient = _active
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              AppColors.accentBright,
+              AppColors.accent,
+              AppColors.accentDeep,
+            ],
+            stops: const [0, 0.48, 1],
+          )
+        : LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              AppColors.glassHigh,
+              AppColors.glassMid,
+              AppColors.glassLow,
+            ],
+            stops: const [0, 0.5, 1],
+          );
+    final foreground = _active ? AppColors.onActive : AppColors.ink;
+    final rimColor = _active
+        ? Colors.white.withValues(alpha: 0.34)
+        : AppColors.glassBorder;
     return Semantics(
       button: true,
       enabled: widget.interactive,
@@ -76,42 +110,47 @@ class _PowerOrbState extends State<PowerOrb> {
               height: 184,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: _active ? AppColors.activeFill : AppColors.surface,
-                border: Border.all(
-                  color: _active
-                      ? AppColors.activeFill
-                      : AppColors.activeHairline,
-                ),
+                gradient: surfaceGradient,
+                border: Border.all(color: rimColor, width: 1.2),
                 boxShadow: halo,
               ),
-              padding: const EdgeInsets.all(5),
+              padding: const EdgeInsets.all(6),
               child: Container(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: _active ? AppColors.activeFill : AppColors.subtle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.center,
+                    colors: [
+                      Colors.white.withValues(alpha: _active ? 0.30 : 0.24),
+                      Colors.white.withValues(alpha: 0),
+                    ],
+                  ),
                   border: Border.all(
-                    color: _active
-                        ? AppColors.onActive.withValues(alpha: 0.10)
-                        : AppColors.hairline,
+                    color: Colors.white.withValues(
+                      alpha: _active ? 0.24 : 0.14,
+                    ),
                   ),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (widget.state == PowerOrbState.connecting)
+                    if (connecting)
                       SizedBox(
                         width: 26,
                         height: 26,
                         child: CircularProgressIndicator(
-                          strokeWidth: 1.5,
-                          color: AppColors.ink,
+                          strokeWidth: 1.6,
+                          color: _active
+                              ? AppColors.onActive
+                              : AppColors.accent,
                         ),
                       )
                     else
                       Icon(
                         Icons.power_settings_new_rounded,
                         size: 38,
-                        color: _active ? AppColors.onActive : AppColors.ink,
+                        color: foreground,
                       ),
                     const SizedBox(height: 14),
                     Row(
@@ -132,9 +171,9 @@ class _PowerOrbState extends State<PowerOrb> {
                           duration: const Duration(milliseconds: 700),
                           style: AppTypography.ui(
                             10,
-                            FontWeight.w600,
+                            FontWeight.w700,
                             color: _active
-                                ? AppColors.onActive.withValues(alpha: 0.72)
+                                ? AppColors.onActive.withValues(alpha: 0.86)
                                 : AppColors.textSecondary,
                             letterSpacing: 2.2,
                           ),

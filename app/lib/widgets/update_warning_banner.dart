@@ -9,6 +9,7 @@ import '../core/update/update_strings.dart';
 import '../l10n/v_text.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import 'glass_panel.dart';
 
 class UpdateWarningBannerHost extends StatefulWidget {
   const UpdateWarningBannerHost({super.key});
@@ -34,8 +35,7 @@ class _UpdateWarningBannerHostState extends State<UpdateWarningBannerHost> {
   Widget build(BuildContext context) {
     final gate = context.watch<UpdateGateController>();
     final evaluation = gate.evaluation;
-    if (gate.phase != UpdateGatePhase.updateAvailable ||
-        evaluation == null) {
+    if (gate.phase != UpdateGatePhase.updateAvailable || evaluation == null) {
       return const SizedBox.shrink();
     }
     final strings = gate.strings;
@@ -93,104 +93,82 @@ class _UpdateWarningBannerState extends State<UpdateWarningBanner>
     final light = AppColors.isLight;
     final strings = widget.strings;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(22),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: light
-                  ? const [Color(0xEBF8F8FA), Color(0xF2F4F4F6)]
-                  : const [Color(0xEB111115), Color(0xF20B0B0D)],
-            ),
-            border: Border.all(
-              color: light ? AppColors.hairline : AppColors.activeHairline,
-              width: 0.8,
-            ),
-            boxShadow: light
-                ? const [
-                    BoxShadow(
-                      color: Color(0x14000000),
-                      blurRadius: 16,
-                      offset: Offset(0, 6),
-                    ),
-                  ]
-                : null,
-          ),
-      child: Stack(
-        children: [
-          Positioned(
-            top: 0,
-            left: 16,
-            right: 16,
-            child: IgnorePointer(
-              child: Container(
-                height: 1,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      AppColors.specular.withValues(alpha: 0),
-                      AppColors.specular.withValues(
-                        alpha: light ? 0.5 : 0.9,
+          decoration: liquidGlassDecoration(radius: 22, accent: true),
+          child: Stack(
+            children: [
+              Positioned(
+                top: 0,
+                left: 16,
+                right: 16,
+                child: IgnorePointer(
+                  child: Container(
+                    height: 1,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          AppColors.specular.withValues(alpha: 0),
+                          AppColors.specular.withValues(
+                            alpha: light ? 0.5 : 0.9,
+                          ),
+                          AppColors.specular.withValues(alpha: 0),
+                        ],
                       ),
-                      AppColors.specular.withValues(alpha: 0),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(14, 11, 10, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 11, 10, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _PulseDot(animation: _pulse),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: VText(
-                        strings.bannerTitle(widget.version),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.ui(12.5, FontWeight.w600),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 9),
-                Row(
-                  children: [
-                    Expanded(
-                      child: VText(
-                        widget.failed
-                            ? strings.linkError
-                            : widget.notes ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.ui(
-                          10.5,
-                          FontWeight.w400,
-                          color: AppColors.textMuted,
+                    Row(
+                      children: [
+                        _PulseDot(animation: _pulse),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: VText(
+                            strings.bannerTitle(widget.version),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.ui(12.5, FontWeight.w600),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    _BannerActionButton(
-                      label: strings.updateAction,
-                      onTap: widget.onUpdate,
+                    const SizedBox(height: 9),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: VText(
+                            widget.failed
+                                ? strings.linkError
+                                : widget.notes ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.ui(
+                              10.5,
+                              FontWeight.w400,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        _BannerActionButton(
+                          label: strings.updateAction,
+                          onTap: widget.onUpdate,
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          ],
-        ),
         ),
       ),
     );
@@ -237,30 +215,31 @@ class _BannerActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(10);
+    final radius = BorderRadius.circular(999);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         key: const Key('updateBannerAction'),
         onTap: onTap,
         borderRadius: radius,
-        splashColor: AppColors.onActive.withValues(alpha: 0.12),
-        highlightColor: AppColors.onActive.withValues(alpha: 0.06),
+        splashColor: AppColors.onActive.withValues(alpha: 0.16),
+        highlightColor: AppColors.onActive.withValues(alpha: 0.08),
         child: Ink(
-          height: 32,
+          height: 36,
           decoration: BoxDecoration(
-            color: AppColors.activeFill,
+            gradient: liquidGlassSolidGradient(),
             borderRadius: radius,
+            border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
             boxShadow: [
               BoxShadow(
-                color: AppColors.glow.withValues(alpha: 0.28),
-                blurRadius: 12,
+                color: AppColors.glow.withValues(alpha: 0.26),
+                blurRadius: 14,
                 spreadRadius: 0.2,
               ),
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Center(
               widthFactor: 1,
               child: VText(
@@ -268,8 +247,8 @@ class _BannerActionButton extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.ui(
-                  11.5,
-                  FontWeight.w600,
+                  12,
+                  FontWeight.w700,
                   color: AppColors.onActive,
                 ),
               ),

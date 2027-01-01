@@ -179,19 +179,15 @@ class _SocialCard extends StatelessWidget {
       child: InkWell(
         key: Key('socialCard_${link.platform.name}'),
         onTap: _open,
-        borderRadius: BorderRadius.circular(14),
-        splashColor: AppColors.activeFill.withValues(alpha: 0.14),
-        highlightColor: AppColors.activeFill.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(22),
+        splashColor: AppColors.accent.withValues(alpha: 0.16),
+        highlightColor: AppColors.accent.withValues(alpha: 0.08),
         child: Ink(
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 12 : 10,
             vertical: compact ? 10 : 9,
           ),
-          decoration: BoxDecoration(
-            color: AppColors.glassTint.withValues(alpha: 0.55),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.hairline, width: 0.7),
-          ),
+          decoration: liquidGlassDecoration(radius: 22),
           child: Row(
             children: [
               SocialMedallion(

@@ -163,7 +163,9 @@ class _LightFieldPainter extends CustomPainter {
     if (size.isEmpty) {
       return;
     }
-    final tone = light ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+    final tone = light ? AppColors.ink : const Color(0xFFFFFFFF);
+    final accent = AppColors.accent;
+    final accentDeep = AppColors.accentDeep;
     final breath = 0.5 + 0.5 * math.sin(phase * math.pi * 2 - math.pi / 2);
     final center = Offset(size.width * 0.5, size.height * 0.30);
 
@@ -177,11 +179,11 @@ class _LightFieldPainter extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              tone.withValues(
-                alpha: light ? 0.10 * intensity : 0.17 * intensity,
+              accentDeep.withValues(
+                alpha: light ? 0.16 * intensity : 0.30 * intensity,
               ),
-              tone.withValues(alpha: light ? 0.035 : 0.06),
-              tone.withValues(alpha: 0),
+              accent.withValues(alpha: light ? 0.05 : 0.09),
+              accent.withValues(alpha: 0),
             ],
             stops: const [0, 0.45, 1],
           ).createShader(crown),
@@ -195,8 +197,8 @@ class _LightFieldPainter extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              tone.withValues(alpha: light ? 0.04 : 0.028),
-              tone.withValues(alpha: 0),
+              accent.withValues(alpha: light ? 0.06 : 0.10),
+              accent.withValues(alpha: 0),
             ],
           ).createShader(under),
       );
@@ -208,8 +210,8 @@ class _LightFieldPainter extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              tone.withValues(alpha: light ? 0.06 : 0.10 * intensity),
-              tone.withValues(alpha: 0),
+              accent.withValues(alpha: light ? 0.07 : 0.15 * intensity),
+              accent.withValues(alpha: 0),
             ],
           ).createShader(focus),
       );
@@ -223,8 +225,8 @@ class _LightFieldPainter extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              tone.withValues(alpha: light ? 0.025 : 0.045),
-              tone.withValues(alpha: 0),
+              accentDeep.withValues(alpha: light ? 0.04 : 0.08),
+              accentDeep.withValues(alpha: 0),
             ],
           ).createShader(mist),
       );
@@ -238,7 +240,7 @@ class _LightFieldPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 8
       ..strokeCap = StrokeCap.round
-      ..color = tone.withValues(alpha: lineAlpha * 0.26);
+      ..color = accent.withValues(alpha: lineAlpha * 0.42);
     final wavePaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.15
@@ -265,7 +267,7 @@ class _LightFieldPainter extends CustomPainter {
           : band == 2
           ? 1.0
           : 0.68;
-      glowPaint.color = tone.withValues(alpha: lineAlpha * 0.26 * bandAlpha);
+      glowPaint.color = accent.withValues(alpha: lineAlpha * 0.42 * bandAlpha);
       wavePaint.color = tone.withValues(alpha: lineAlpha * bandAlpha);
       canvas.drawPath(path, glowPaint);
       canvas.drawPath(path, wavePaint);

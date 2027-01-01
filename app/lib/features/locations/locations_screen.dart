@@ -13,6 +13,7 @@ import '../../theme/app_typography.dart';
 import '../../widgets/country_flag_badge.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/glass_button.dart';
+import '../../widgets/glass_panel.dart';
 import 'location_search.dart';
 import 'private_vault_view.dart';
 import '../../l10n/v_text.dart';
@@ -133,25 +134,19 @@ class _LocationsScreenState extends State<LocationsScreen> {
                     ],
                   ),
                 ),
-                IconButton(
+                GlassIconButton(
                   tooltip: AppLocale.tr('Refresh live latency'),
                   onPressed: directory.latencyRefreshing
                       ? null
                       : () => directory.refreshLatencies(directory.locations),
-                  icon: directory.latencyRefreshing
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(strokeWidth: 1.4),
-                        )
-                      : const Icon(Icons.refresh_rounded, size: 19),
-                  color: AppColors.textSecondary,
+                  icon: Icons.refresh_rounded,
+                  busy: directory.latencyRefreshing,
                 ),
-                IconButton(
+                const SizedBox(width: 6),
+                GlassIconButton(
                   tooltip: AppLocale.tr('Private servers'),
                   onPressed: () => setState(() => _vaultMode = true),
-                  icon: const Icon(Icons.key_rounded, size: 19),
-                  color: AppColors.textSecondary,
+                  icon: Icons.key_rounded,
                 ),
               ],
             ),
@@ -187,16 +182,16 @@ class _LocationsScreenState extends State<LocationsScreen> {
                 filled: true,
                 fillColor: AppColors.surface,
                 contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 13,
+                  horizontal: 18,
+                  vertical: 14,
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: AppColors.hairline),
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: AppColors.glassBorder),
                 ),
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: AppColors.activeHairline),
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: AppColors.accent, width: 1.2),
                 ),
               ),
             ),
@@ -441,39 +436,41 @@ class _FastestRow extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: controller.connecting ? null : onTap,
-          splashColor: AppColors.ink.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(22),
+          splashColor: AppColors.accent.withValues(alpha: 0.16),
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 2),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: AppColors.hairline, width: 0.5),
-              ),
-            ),
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+            decoration: liquidGlassDecoration(radius: 22, accent: selected),
             child: Row(
               children: [
                 Container(
-                  width: 30,
-                  height: 30,
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.surface,
+                    gradient: selected
+                        ? liquidGlassGradient(accent: true)
+                        : liquidGlassGradient(strong: true),
                     border: Border.all(
                       color: selected
-                          ? AppColors.activeHairline
-                          : AppColors.hairline,
+                          ? AppColors.accentBright.withValues(alpha: 0.6)
+                          : AppColors.glassBorder,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.28),
-                        blurRadius: 7,
+                        color: selected
+                            ? AppColors.accent.withValues(alpha: 0.34)
+                            : Colors.black.withValues(alpha: 0.28),
+                        blurRadius: selected ? 12 : 7,
                         offset: const Offset(0, 2),
                       ),
                     ],
                   ),
                   child: Icon(
                     Icons.bolt_rounded,
-                    size: 16,
-                    color: AppColors.ink,
+                    size: 17,
+                    color: selected ? AppColors.onActive : AppColors.ink,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -603,14 +600,12 @@ class _CityRow extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: enabled ? onTap : null,
-          splashColor: AppColors.ink.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(20),
+          splashColor: AppColors.accent.withValues(alpha: 0.16),
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: AppColors.hairline, width: 0.5),
-              ),
-            ),
+            margin: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+            decoration: liquidGlassDecoration(radius: 20, accent: selected),
             child: Row(
               children: [
                 CountryFlagBadge(countryCode: location.countryCode, size: 30),
@@ -659,12 +654,22 @@ class _CityRow extends StatelessWidget {
                     width: 7,
                     height: 7,
                     decoration: BoxDecoration(
-                      color: AppColors.ink,
+                      color: AppColors.accentBright,
                       shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.accent.withValues(alpha: 0.85),
+                          blurRadius: 8,
+                        ),
+                      ],
                     ),
                   )
                 else
-                  const Icon(Icons.chevron_right_rounded, size: 17),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 17,
+                    color: AppColors.textSecondary,
+                  ),
               ],
             ),
           ),

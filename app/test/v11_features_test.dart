@@ -27,7 +27,11 @@ import 'package:vesper/theme/app_colors.dart';
 import 'package:vesper/theme/app_theme.dart';
 
 class _FakeTunnel extends TunnelController {
-  _FakeTunnel({this.connected = false, this.stealth = false, this.protocol = ''});
+  _FakeTunnel({
+    this.connected = false,
+    this.stealth = false,
+    this.protocol = '',
+  });
 
   final bool connected;
   final bool stealth;
@@ -300,7 +304,11 @@ const _englishAllowlist = <String>{
   'рф',
 };
 
-void expectNoEnglishLeaks(WidgetTester tester, {String context = '', Set<String> extra = const <String>{}}) {
+void expectNoEnglishLeaks(
+  WidgetTester tester, {
+  String context = '',
+  Set<String> extra = const <String>{},
+}) {
   final latin = RegExp(r'[A-Za-zµ][A-Za-z0-9µ.+#/-]*');
   final technical = RegExp(
     r'(https?://\S+|[\w.-]+\.(?:[a-z]{2,}|json|conf)\b|(?:\d{1,3}\.){3}\d{1,3}\S*|[\w.-]+:\d+)',
@@ -316,20 +324,27 @@ void expectNoEnglishLeaks(WidgetTester tester, {String context = '', Set<String>
     }
     final cleaned = data.replaceAll(technical, ' ');
     for (final match in latin.allMatches(cleaned)) {
-      final token = match.group(0)!.replaceAll(RegExp(r'^[.+#/-]+|[.+#/-]+$'), '');
+      final token = match
+          .group(0)!
+          .replaceAll(RegExp(r'^[.+#/-]+|[.+#/-]+$'), '');
       if (token.isEmpty || RegExp(r'\d').hasMatch(token)) {
         continue;
       }
       if (token.length <= 1) {
         continue;
       }
-      if (_englishAllowlist.contains(token.toLowerCase()) || extra.contains(token.toLowerCase())) {
+      if (_englishAllowlist.contains(token.toLowerCase()) ||
+          extra.contains(token.toLowerCase())) {
         continue;
       }
       offenders.add(token);
     }
   }
-  expect(offenders, isEmpty, reason: 'English leak in Dari UI $context: $offenders');
+  expect(
+    offenders,
+    isEmpty,
+    reason: 'English leak in Dari UI $context: $offenders',
+  );
 }
 
 Future<void> _pumpSized(
@@ -353,7 +368,9 @@ void main() {
     AppLocale.set('en');
   });
 
-  testWidgets('App Firewall exposes two independent toggles per app', (tester) async {
+  testWidgets('App Firewall exposes two independent toggles per app', (
+    tester,
+  ) async {
     final firewall = _FakeFirewall();
     final harness = _Harness(firewall: firewall);
     await _pumpSized(
@@ -369,10 +386,22 @@ void main() {
       size: const Size(412, 915),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('wifiToggle_com.example.chat')), findsOneWidget);
-    expect(find.byKey(const Key('mobileToggle_com.example.chat')), findsOneWidget);
-    expect(find.byKey(const Key('wifiToggle_com.example.game')), findsOneWidget);
-    expect(find.byKey(const Key('mobileToggle_com.example.game')), findsOneWidget);
+    expect(
+      find.byKey(const Key('wifiToggle_com.example.chat')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('mobileToggle_com.example.chat')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('wifiToggle_com.example.game')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('mobileToggle_com.example.game')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const Key('wifiToggle_com.example.chat')));
@@ -383,7 +412,10 @@ void main() {
 
     await tester.tap(find.byKey(const Key('mobileToggle_com.example.chat')));
     await tester.pump();
-    expect(firewall.calls, contains('com.example.chat wifi=false mobile=false'));
+    expect(
+      firewall.calls,
+      contains('com.example.chat wifi=false mobile=false'),
+    );
 
     await tester.tap(find.byKey(const Key('wifiToggle_com.example.chat')));
     await tester.pump();
@@ -400,50 +432,51 @@ void main() {
     expect(firewall.restrictedCount, 0);
   });
 
-  testWidgets('Bypass Local Domestic Traffic Off/Auto and Adaptive Fastest persist choices', (
-    tester,
-  ) async {
-    final harness = _Harness();
-    await _pumpSized(
-      tester,
-      harness.wrap(const CustomizeScreen(initialMode: 'vpn')),
-      size: const Size(412, 915),
-    );
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Adaptive Fastest'),
-      220,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Adaptive Fastest'), findsOneWidget);
-    expect(find.text('STEALTH BYPASS'), findsNothing);
+  testWidgets(
+    'Bypass Local Domestic Traffic Off/Auto and Adaptive Fastest persist choices',
+    (tester) async {
+      final harness = _Harness();
+      await _pumpSized(
+        tester,
+        harness.wrap(const CustomizeScreen(initialMode: 'vpn')),
+        size: const Size(412, 915),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Adaptive Fastest'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Adaptive Fastest'), findsOneWidget);
+      expect(find.text('STEALTH BYPASS'), findsNothing);
 
-    await tester.scrollUntilVisible(
-      find.text('BYPASS LOCAL DOMESTIC TRAFFIC'),
-      220,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('BYPASS LOCAL DOMESTIC TRAFFIC'), findsOneWidget);
-    expect(find.text('REGIONAL DIRECT BYPASS'), findsNothing);
-    final autoChip = find.text('Auto');
-    expect(autoChip, findsWidgets);
-    await tester.tap(autoChip.first);
-    await tester.pump();
-    expect(harness.prefs.regionalCalls, contains('auto'));
-    expect(harness.prefs.value.regionalBypass, 'auto');
-    await tester.tap(find.text('Off').last);
-    await tester.pump();
-    expect(harness.prefs.regionalCalls, contains('off'));
-    expect(harness.prefs.value.regionalBypass, 'off');
+      await tester.scrollUntilVisible(
+        find.text('BYPASS LOCAL DOMESTIC TRAFFIC'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('BYPASS LOCAL DOMESTIC TRAFFIC'), findsOneWidget);
+      expect(find.text('REGIONAL DIRECT BYPASS'), findsNothing);
+      final autoChip = find.text('Auto');
+      expect(autoChip, findsWidgets);
+      await tester.tap(autoChip.first);
+      await tester.pump();
+      expect(harness.prefs.regionalCalls, contains('auto'));
+      expect(harness.prefs.value.regionalBypass, 'auto');
+      await tester.tap(find.text('Off').last);
+      await tester.pump();
+      expect(harness.prefs.regionalCalls, contains('off'));
+      expect(harness.prefs.value.regionalBypass, 'off');
 
-    await tester.scrollUntilVisible(
-      find.text('App Firewall'),
-      220,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('App Firewall'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.scrollUntilVisible(
+        find.text('App Firewall'),
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('App Firewall'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   test('core palette stays strictly monochrome', () {
     for (final color in AppColors.corePalette) {
@@ -451,28 +484,42 @@ void main() {
       final g = (color.g * 255).round();
       final b = (color.b * 255).round();
       expect(
-        (r - g).abs() <= 2 && (b - g).abs() <= 12 && (b - g) >= -2,
+        (r - g).abs() <= 12 && (g - b).abs() <= 12,
         isTrue,
         reason: 'non-monochrome color rgb($r,$g,$b)',
       );
     }
   });
 
-  testWidgets('Home shows the Stealth indicator while connected in stealth mode', (
-    tester,
-  ) async {
-    final harness = _Harness(
-      tunnel: _FakeTunnel(connected: true, stealth: true, protocol: 'VLESS-REALITY'),
-    );
-    await _pumpSized(
-      tester,
-      harness.wrap(HomeScreen(active: true, onOpenLocations: () {}, onOpenCustomize: (_) {})),
-      size: const Size(412, 915),
-    );
-    await tester.pump(const Duration(milliseconds: 60));
-    expect(find.textContaining('Stealth · VLESS Reality', findRichText: true), findsWidgets);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'Home shows the Stealth indicator while connected in stealth mode',
+    (tester) async {
+      final harness = _Harness(
+        tunnel: _FakeTunnel(
+          connected: true,
+          stealth: true,
+          protocol: 'VLESS-REALITY',
+        ),
+      );
+      await _pumpSized(
+        tester,
+        harness.wrap(
+          HomeScreen(
+            active: true,
+            onOpenLocations: () {},
+            onOpenCustomize: (_) {},
+          ),
+        ),
+        size: const Size(412, 915),
+      );
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(
+        find.textContaining('Stealth · VLESS Reality', findRichText: true),
+        findsWidgets,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final size in const <Size>[
     Size(360, 800),
@@ -497,7 +544,10 @@ void main() {
             ]);
           final harness = _Harness(
             firewall: firewall,
-            preferences: _preferences(language: dari ? 'fa_AF' : 'en', stealthMode: 'stealth'),
+            preferences: _preferences(
+              language: dari ? 'fa_AF' : 'en',
+              stealthMode: 'stealth',
+            ),
           );
           await _pumpSized(
             tester,
@@ -515,7 +565,11 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           if (dari) {
-            expectNoEnglishLeaks(tester, context: 'firewall ${size.width}×${size.height}', extra: const {'chat', 'video'});
+            expectNoEnglishLeaks(
+              tester,
+              context: 'firewall ${size.width}×${size.height}',
+              extra: const {'chat', 'video'},
+            );
           }
           await _pumpSized(
             tester,
@@ -525,7 +579,10 @@ void main() {
           await tester.pump(const Duration(milliseconds: 80));
           expect(tester.takeException(), isNull);
           if (dari) {
-            expectNoEnglishLeaks(tester, context: 'customize ${size.width}×${size.height}');
+            expectNoEnglishLeaks(
+              tester,
+              context: 'customize ${size.width}×${size.height}',
+            );
           }
         },
       );

@@ -116,8 +116,7 @@ class _CustomizeScreenState extends State<CustomizeScreen> {
             children: [
               MonoChoiceRow(
                 title: 'Adaptive Fastest',
-                subtitle:
-                    'Auto-negotiates WARP, Hysteria2, Reality and fragmented TLS',
+                subtitle: 'Auto-negotiates WARP, Hysteria2, Reality and fragmented TLS',
                 selected: mode == 'fastest',
                 onTap: () => preferences.setTunnelMode('fastest'),
               ),
@@ -334,8 +333,7 @@ class _CustomizeScreenState extends State<CustomizeScreen> {
           title: 'Geo-Optimal Routing',
           child: MonoSwitchRow(
             title: 'Geo-Optimal ECS Routing',
-            subtitle:
-                'Prefers ECS resolvers within 8 ms so game CDNs resolve closest',
+            subtitle: 'Prefers ECS resolvers within 8 ms so game CDNs resolve closest',
             value: dns.ecsRoutingEnabled,
             onChanged: dns.setEcsRouting,
           ),
@@ -608,10 +606,7 @@ class _AppPickerSheet extends StatefulWidget {
 }
 
 class _PickerApp {
-  const _PickerApp({
-    required this.label,
-    required this.identifier,
-  });
+  const _PickerApp({required this.label, required this.identifier});
 
   final String label;
   final String identifier;
@@ -788,14 +783,18 @@ class _AppPickerSheetState extends State<_AppPickerSheet> {
               ),
               prefixIcon: const Icon(Icons.search_rounded, size: 18),
               filled: true,
-              fillColor: AppColors.subtle,
+              fillColor: AppColors.surface,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 13,
+              ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: AppColors.hairline),
+                borderRadius: BorderRadius.circular(999),
+                borderSide: BorderSide(color: AppColors.glassBorder),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: AppColors.activeHairline),
+                borderRadius: BorderRadius.circular(999),
+                borderSide: BorderSide(color: AppColors.accent, width: 1.2),
               ),
             ),
           ),

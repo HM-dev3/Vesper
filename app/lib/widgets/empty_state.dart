@@ -27,14 +27,22 @@ class EmptyState extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 46,
-            height: 46,
+            width: 50,
+            height: 50,
             decoration: BoxDecoration(
-              color: AppColors.activeFill.withValues(alpha: 0.22),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.hairline),
+              shape: BoxShape.circle,
+              gradient: liquidGlassGradient(accent: true),
+              border: Border.all(
+                color: AppColors.accentBright.withValues(alpha: 0.6),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.accent.withValues(alpha: 0.30),
+                  blurRadius: 18,
+                ),
+              ],
             ),
-            child: Icon(icon, size: 22, color: AppColors.ink),
+            child: Icon(icon, size: 22, color: AppColors.onActive),
           ),
           const SizedBox(height: 18),
           VText(

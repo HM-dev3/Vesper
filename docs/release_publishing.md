@@ -11,9 +11,9 @@ The private seeds are gitignored and must be backed up offline. Only the derived
 
 ```powershell
 pwsh app/tool/sign_version_manifest.ps1 `
-  -Version 1.1.2 -LatestBuild 4 `
-  -AndroidUrl https://github.com/HM-dev3/Vesper/releases/download/v1.1.2/vesper-v1.1.2-arm64-v8a.apk `
-  -WindowsUrl https://github.com/HM-dev3/Vesper/releases/download/v1.1.2/Vesper-Setup-1.1.2-x64.exe `
+  -Version 1.1.3 -LatestBuild 5 `
+  -AndroidUrl https://github.com/HM-dev3/Vesper/releases/download/v1.1.3/vesper-v1.1.3-arm64-v8a.apk `
+  -WindowsUrl https://github.com/HM-dev3/Vesper/releases/download/v1.1.3/Vesper-Setup-1.1.3-x64.exe `
   -NotesEn "Security and performance update." `
   -NotesFaAf "به‌روزرسانی امنیتی و عملکردی."
 ```
@@ -24,13 +24,13 @@ The helper writes `release_utc = now (UTC)` and `deadline_utc = now + 7 days (UT
 
 ```json
 {
-  "latest_version": "1.1.2",
-  "latest_build": 4,
+  "latest_version": "1.1.3",
+  "latest_build": 5,
   "release_utc": "2026-12-02T18:00:00Z",
   "deadline_utc": "2026-12-09T18:00:00Z",
   "release_page_url": "https://github.com/HM-dev3/Vesper/releases/latest",
-  "android_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.2/vesper-v1.1.2-arm64-v8a.apk",
-  "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.2/Vesper-Setup-1.1.2-x64.exe",
+  "android_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.3/vesper-v1.1.3-arm64-v8a.apk",
+  "windows_download_url": "https://github.com/HM-dev3/Vesper/releases/download/v1.1.3/Vesper-Setup-1.1.3-x64.exe",
   "notes_en": "…",
   "notes_fa_af": "…"
 }
@@ -40,6 +40,15 @@ The helper writes `release_utc = now (UTC)` and `deadline_utc = now + 7 days (UT
 - Grace is strictly **7 days** from `release_utc`. A `deadline_utc` earlier than that is honored for emergency fixes; a later value is clamped back to `release_utc + 7 days`.
 - Time trust anchors are the HTTP `Date` header plus the native monotonic clock and boot identity (`CLOCK_BOOTTIME` + `/proc/sys/kernel/random/boot_id` on Android, `GetTickCount64` + boot epoch on Windows). Offline evaluation fails closed after 24 hours, after a reboot while offline, or if anchors are missing.
 - Once the effective deadline passes for an outdated build, `rust_core` refuses to compile VPN configs or start DNS/Gaming engines (`ERR_UPDATE_REQUIRED`). A tampered manifest, APK certificate, or Windows seal yields `ERR_INTEGRITY_FAILED`.
+
+## Android versionCode contract
+
+Android reports `versionCode` as `PackageInfo.buildNumber`, and the update gate compares it with `latest_build` when the installed version equals `latest_version`. Every APK asset on a release must therefore carry the **same** `versionCode` (`build × 10000`), never Flutter's per-ABI offsets:
+
+- `app/android/app/build.gradle.kts` sets `versionCode = flutter.versionCode * 10000` (build 4 → 40000).
+- `app/android/gradle.properties` sets `force-version-code-ignoring-abi=true` so `--split-per-abi` outputs skip the +1000 (armeabi-v7a) / +2000 (arm64-v8a) / +4000 (x86_64) offsets Flutter normally applies.
+
+Why: Flutter's ABI offsets are Play-Store bookkeeping. On GitHub releases they make the universal APK (`versionCode = build`, e.g. 4) look older than every split APK (`build + 1000…4000`, e.g. v1.1.1 arm64-v8a = 2003), so a user who previously installed a split APK and now downloads the universal APK hits `INSTALL_FAILED_VERSION_DOWNGRADE` ("App not installed"). Scaling by 10000 keeps every release above all previous variants (v1.1.1 max 4003 → v1.1.2 = 40000 → v1.1.3 = 50000) and makes the universal and per-ABI APKs interchangeable.
 
 ## Hosting on hasibm.com
 

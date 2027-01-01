@@ -178,23 +178,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               onChanged: (value) =>
                                   setState(() => _agreed = value),
                             ),
-                            _ => widget.desktopSetup != null
-                                ? KeyedSubtree(
-                                    key: ValueKey('desktop-$_language'),
-                                    child: widget.desktopSetup!,
-                                  )
-                                : _PermissionsStep(
-                                    key: ValueKey('permissions-$_language'),
-                                    vpnGranted: _vpnGranted,
-                                    notificationsGranted:
-                                        _notificationsGranted,
-                                    batteryOpened: _batteryOpened,
-                                    busyVpn: _busyVpn,
-                                    busyNotifications: _busyNotifications,
-                                    onVpn: _grantVpn,
-                                    onNotifications: _grantNotifications,
-                                    onBattery: _openBattery,
-                                  ),
+                            _ =>
+                              widget.desktopSetup != null
+                                  ? KeyedSubtree(
+                                      key: ValueKey('desktop-$_language'),
+                                      child: widget.desktopSetup!,
+                                    )
+                                  : _PermissionsStep(
+                                      key: ValueKey('permissions-$_language'),
+                                      vpnGranted: _vpnGranted,
+                                      notificationsGranted:
+                                          _notificationsGranted,
+                                      batteryOpened: _batteryOpened,
+                                      busyVpn: _busyVpn,
+                                      busyNotifications: _busyNotifications,
+                                      onVpn: _grantVpn,
+                                      onNotifications: _grantNotifications,
+                                      onBattery: _openBattery,
+                                    ),
                           },
                         ),
                         const SizedBox(height: 18),
@@ -202,16 +203,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: TextButton(
-                              onPressed: () =>
-                                  setState(() => _step -= 1),
+                              onPressed: () => setState(() => _step -= 1),
                               style: TextButton.styleFrom(
                                 foregroundColor: AppColors.textSecondary,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 6,
                                 ),
                                 minimumSize: const Size(0, 32),
-                                tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 textStyle: AppTypography.ui(
                                   11.5,
                                   FontWeight.w500,
@@ -462,21 +461,14 @@ class _AgreementStep extends StatelessWidget {
             child: InkWell(
               key: const Key('onboardingAgreement'),
               onTap: () => onChanged(!agreed),
-              borderRadius: BorderRadius.circular(12),
-              splashColor: AppColors.activeFill.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(18),
+              splashColor: AppColors.accent.withValues(alpha: 0.16),
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 11,
                 ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: agreed
-                        ? AppColors.activeHairline
-                        : AppColors.hairline,
-                  ),
-                ),
+                decoration: liquidGlassDecoration(radius: 18, accent: agreed),
                 child: Row(
                   children: [
                     AnimatedContainer(
@@ -705,9 +697,7 @@ class _PermissionRow extends StatelessWidget {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: elevated
-                        ? AppColors.activeFill
-                        : Colors.transparent,
+                    color: elevated ? AppColors.activeFill : Colors.transparent,
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
                       color: elevated

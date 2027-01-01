@@ -28,7 +28,7 @@ android {
         applicationId = "com.vesper.vesper"
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
+        versionCode = flutter.versionCode * 10000
         versionName = flutter.versionName
     }
 

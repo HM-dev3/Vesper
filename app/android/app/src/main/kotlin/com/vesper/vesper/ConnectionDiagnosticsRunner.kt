@@ -132,8 +132,8 @@ class ConnectionDiagnosticsRunner {
             val working = File(context.filesDir, "diag-libbox/working").apply { mkdirs() }
             val temporary = File(context.cacheDir, "diag-libbox-tmp").apply { mkdirs() }
             val appVer = runCatching {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.1.2"
-            }.getOrDefault("1.1.2")
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.1.3"
+            }.getOrDefault("1.1.3")
             val options = SetupOptions().apply {
                 basePath = base.absolutePath
                 workingPath = working.absolutePath

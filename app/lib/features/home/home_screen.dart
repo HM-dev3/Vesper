@@ -20,6 +20,7 @@ import '../../widgets/connect_hub.dart';
 import '../../widgets/engine_switch.dart';
 import '../../widgets/gaming_optical_field.dart';
 import '../../widgets/glass_button.dart';
+import '../../widgets/glass_panel.dart';
 import '../../widgets/monochrome_light_field.dart';
 import '../../widgets/power_orb.dart';
 import '../../widgets/support_button.dart';
@@ -968,15 +969,11 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: connected
-            ? AppColors.ink.withValues(alpha: 0.06)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: connected ? AppColors.activeHairline : AppColors.hairline,
-        ),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+      decoration: liquidGlassDecoration(
+        radius: 999,
+        accent: connected,
+        strong: connected,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -986,12 +983,12 @@ class _StatusPill extends StatelessWidget {
               width: 6,
               height: 6,
               decoration: BoxDecoration(
-                color: AppColors.ink,
+                color: AppColors.accentBright,
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.glow.withValues(alpha: 0.55),
-                    blurRadius: 7,
+                    color: AppColors.accent.withValues(alpha: 0.85),
+                    blurRadius: 8,
                   ),
                 ],
               ),
@@ -1002,7 +999,7 @@ class _StatusPill extends StatelessWidget {
               height: 8,
               child: CircularProgressIndicator(
                 strokeWidth: 1.2,
-                color: AppColors.textSecondary,
+                color: AppColors.accent,
               ),
             )
           else
@@ -1022,7 +1019,7 @@ class _StatusPill extends StatelessWidget {
             backgrounded ? 'Backgrounded' : label,
             style: AppTypography.ui(
               10,
-              FontWeight.w600,
+              FontWeight.w700,
               color: connected ? AppColors.ink : AppColors.textSecondary,
               letterSpacing: 0.3,
             ),
@@ -1062,17 +1059,11 @@ class _DestinationBar extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        splashColor: AppColors.ink.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(24),
+        splashColor: AppColors.accent.withValues(alpha: 0.18),
         child: Container(
-          padding: const EdgeInsetsDirectional.fromSTEB(14, 11, 6, 11),
-          decoration: BoxDecoration(
-            color: AppColors.surface.withValues(
-              alpha: AppColors.isLight ? 1 : 0.72,
-            ),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.hairline),
-          ),
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 6, 12),
+          decoration: liquidGlassDecoration(radius: 24, strong: true),
           child: Row(
             children: [
               if (countryCode != null)
@@ -1113,7 +1104,7 @@ class _DestinationBar extends StatelessWidget {
                     onPressed: onFastest,
                     icon: const Icon(Icons.bolt_rounded, size: 17),
                     color: fastestSelected
-                        ? AppColors.ink
+                        ? AppColors.accentBright
                         : AppColors.textSecondary,
                     visualDensity: VisualDensity.compact,
                   ),
@@ -1145,13 +1136,8 @@ class _TelemetryBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 11),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: AppColors.hairline, width: 0.5),
-          bottom: BorderSide(color: AppColors.hairline, width: 0.5),
-        ),
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
+      decoration: liquidGlassDecoration(radius: 24),
       child: Row(
         children: [
           for (final value in values)
@@ -1162,7 +1148,7 @@ class _TelemetryBar extends StatelessWidget {
                     value.$1,
                     style: AppTypography.ui(
                       8.5,
-                      FontWeight.w600,
+                      FontWeight.w700,
                       color: AppColors.textMuted,
                       letterSpacing: 1.3,
                     ),
@@ -1204,30 +1190,12 @@ class _QuickAction extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        splashColor: AppColors.ink.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(24),
+        splashColor: AppColors.accent.withValues(alpha: 0.18),
         child: Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: highlighted ? AppColors.glassTint : AppColors.subtle,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: highlighted
-                  ? AppColors.activeHairline
-                  : AppColors.hairline,
-              width: highlighted ? 1.1 : 0.8,
-            ),
-            boxShadow: highlighted
-                ? [
-                    BoxShadow(
-                      color: AppColors.glow.withValues(alpha: 0.10),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: liquidGlassDecoration(radius: 24, accent: highlighted),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.center,
@@ -1235,7 +1203,7 @@ class _QuickAction extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 17, color: AppColors.ink),
+                  Icon(icon, size: 18, color: AppColors.ink),
                   const SizedBox(width: 7),
                 ],
                 VText(
@@ -1243,7 +1211,7 @@ class _QuickAction extends StatelessWidget {
                   maxLines: 1,
                   style: AppTypography.ui(
                     12.5,
-                    FontWeight.w600,
+                    FontWeight.w700,
                     color: AppColors.ink,
                   ),
                 ),
@@ -1255,7 +1223,7 @@ class _QuickAction extends StatelessWidget {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.activeFill,
+                      color: AppColors.accent,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: VText(

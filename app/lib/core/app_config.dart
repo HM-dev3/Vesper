@@ -68,7 +68,7 @@ abstract final class AppConfig {
   ];
 
   static const String productName = 'Vesper';
-  static const String version = '1.1.2';
+  static const String version = '1.1.3';
   static const String tagline = 'Verifiable privacy, quietly engineered.';
 
   static const Duration directoryFreshness = Duration(minutes: 15);

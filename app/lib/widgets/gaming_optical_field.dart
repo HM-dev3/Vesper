@@ -112,9 +112,7 @@ class _GamingOpticalFieldState extends State<GamingOpticalField>
                   : Positioned(
                       left: anchor.center.dx,
                       top: anchor.center.dy,
-                      child: const SizedBox.shrink(
-                        key: Key('gamingAnchor'),
-                      ),
+                      child: const SizedBox.shrink(key: Key('gamingAnchor')),
                     )),
             ],
           );
@@ -130,13 +128,7 @@ class _GamingFieldPainter extends CustomPainter {
     required this.phase,
     required this.light,
     this.anchor,
-  }) : super(
-         repaint: Listenable.merge([
-           presence,
-           phase,
-           ?anchor,
-         ]),
-       );
+  }) : super(repaint: Listenable.merge([presence, phase, ?anchor]));
 
   final Animation<double> presence;
   final Animation<double> phase;
@@ -163,21 +155,11 @@ class _GamingFieldPainter extends CustomPainter {
     final tone = light ? const Color(0xFF16161A) : const Color(0xFFE9E9EE);
     final silver = light ? const Color(0xFF3F3F46) : const Color(0xFFA1A1AA);
     final live = anchor?.value;
-    final center =
-        live?.center ?? Offset(size.width * 0.5, size.height * 0.52);
+    final center = live?.center ?? Offset(size.width * 0.5, size.height * 0.52);
     final orbRadius = live?.radius ?? size.shortestSide * 0.16;
     final phaseValue = phase.value;
     final wave = math.sin(phaseValue * math.pi * 2);
-    _paintGrid(
-      canvas,
-      size,
-      center,
-      phaseValue,
-      weight,
-      wave,
-      tone,
-      silver,
-    );
+    _paintGrid(canvas, size, center, phaseValue, weight, wave, tone, silver);
     _paintFilaments(canvas, size, center, phaseValue, weight, tone);
     _paintHalo(canvas, center, orbRadius, phaseValue, wave, weight, tone);
   }
@@ -215,8 +197,7 @@ class _GamingFieldPainter extends CustomPainter {
         vanish.dx + math.sin(spread) * size.width * 1.35,
         size.height + 24,
       );
-      final strength =
-          (1 - ((ray / _rays - 0.5).abs() * 1.35)).clamp(0.0, 1.0);
+      final strength = (1 - ((ray / _rays - 0.5).abs() * 1.35)).clamp(0.0, 1.0);
       _rayPaint
         ..strokeWidth = 0.55
         ..color = silver.withValues(
@@ -258,8 +239,7 @@ class _GamingFieldPainter extends CustomPainter {
         continue;
       }
       final edgeFade = math.sin(travel * math.pi);
-      final alpha =
-          (light ? 0.16 : 0.30) * weight * edgeFade.clamp(0.0, 1.0);
+      final alpha = (light ? 0.16 : 0.30) * weight * edgeFade.clamp(0.0, 1.0);
       _filamentPaint
         ..strokeWidth = index % 3 == 0 ? 1.1 : 0.7
         ..color = tone.withValues(alpha: alpha);
@@ -279,8 +259,7 @@ class _GamingFieldPainter extends CustomPainter {
     for (var ring = 0; ring < 2; ring++) {
       final pulse = math.sin(phaseValue * math.pi * 2 + ring * math.pi);
       final radius = orbRadius + (ring == 0 ? 8 : 22) + pulse * 1.5;
-      final alpha =
-          (ring == 0 ? 0.30 : 0.18) * weight * (0.75 + 0.25 * wave);
+      final alpha = (ring == 0 ? 0.30 : 0.18) * weight * (0.75 + 0.25 * wave);
       _ringPaint
         ..strokeWidth = ring == 0 ? 1.2 : 0.8
         ..color = tone.withValues(alpha: alpha.clamp(0.0, 1.0));
